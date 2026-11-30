@@ -27,6 +27,7 @@ import { aevumTestnet, viemChain } from "./chain.ts";
 import { runVault, type Event } from "./loop.ts";
 import { makeReviewer } from "./review.ts";
 import { IDENTITY_REGISTRY, loadIdentities } from "./payee.ts";
+import { isTransient } from "./transient.ts";
 import { explain } from "./explain.ts";
 import { LOW_GAS, billButtons, format, fresh, gasAlert, loadSent, saveSent, send, type Alert } from "./notify.ts";
 
@@ -83,6 +84,7 @@ async function main() {
 
   const summary: string[] = [];
   let failed = false;
+  let read = 0, skipped = 0; // vaults finished, vaults skipped by a slow RPC
 
   // The agent's gas is the operator's job, not the founders': this alert goes to the operator's chat.
   const operator = tg && operatorChat ? { ...tg, chatId: operatorChat } : null;
@@ -122,11 +124,19 @@ async function main() {
           if (e.step === "error") failed = true;
         },
       });
+      read++;
     } catch (err) {
-      failed = true;
-      console.error(`[error] ${(err as Error).message}`);
-      summary.push(`- **error** ${(err as Error).message}`);
-      alerts.push({ key: `crash:${vault}:${new Date().toISOString().slice(0, 10)}`, text: `The agent could not finish a round: ${(err as Error).message.slice(0, 160)}` });
+      if (isTransient(err)) {
+        // The RPC was slow or unreachable: nothing was signed, and the next round tries again.
+        skipped++;
+        console.warn(`[warn] ${vault} skipped, the RPC did not answer in time: ${(err as Error).message.split("\n")[0].slice(0, 140)}`);
+        summary.push(`- **warn** skipped, the RPC did not answer in time`);
+      } else {
+        failed = true;
+        console.error(`[error] ${(err as Error).message}`);
+        summary.push(`- **error** ${(err as Error).message}`);
+        alerts.push({ key: `crash:${vault}:${new Date().toISOString().slice(0, 10)}`, text: `The agent could not finish a round: ${(err as Error).message.slice(0, 160)}` });
+      }
     }
     const { todo, sent: kept } = fresh(alerts, sent);
     sent = kept;
@@ -158,6 +168,8 @@ async function main() {
   }
   if (!dryRun) saveSent(stateFile, sent);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary.join("\n") + "\n");
+  // A single slow vault is a warning; a round that could not read any vault at all is a failure.
+  if (skipped > 0 && read === 0) failed = true;
   if (failed) process.exitCode = 1;
 }
 

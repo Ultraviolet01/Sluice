@@ -91,8 +91,8 @@ export interface Chain {
 export function viemChain(opts: { rpcUrl: string; privateKey: Hex; fromBlock?: bigint; chain?: typeof aevumTestnet }): Chain {
   const chain = opts.chain ?? aevumTestnet;
   const account = privateKeyToAccount(opts.privateKey);
-  const pub = createPublicClient({ chain, transport: http(opts.rpcUrl) });
-  const wallet = createWalletClient({ chain, account, transport: http(opts.rpcUrl) });
+  const pub = createPublicClient({ chain, transport: http(opts.rpcUrl, { timeout: 20_000, retryCount: 3, retryDelay: 400 }) });
+  const wallet = createWalletClient({ chain, account, transport: http(opts.rpcUrl, { timeout: 20_000, retryCount: 1 }) });
   const read = <T>(address: Address, functionName: string, args: unknown[] = []) =>
     pub.readContract({ address, abi: VAULT_ABI, functionName: functionName as never, args: args as never }) as Promise<T>;
 
