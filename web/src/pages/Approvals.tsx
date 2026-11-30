@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { PageHead, Pill, Search, TxLink } from "../components.tsx";
+import { PageHead, Pill, Search, Tabs, TxLink } from "../components.tsx";
 import { short } from "../chain.ts";
 import { ago, dayLabel, fmt, type ApprovalRow, type Model } from "../model.ts";
 import { useApp } from "../state.tsx";
@@ -91,10 +91,7 @@ export default function Approvals() {
       <PageHead title="Approvals" sub={`${waiting.length} waiting for you`}><Search value={q} onChange={setQ} /></PageHead>
       <div className="ap-layout">
         <section className="card ap-list">
-          <div className="tabs">
-            <button className={tab === "waiting" ? "on" : ""} onClick={() => setTab("waiting")}>Waiting ({waiting.length})</button>
-            <button className={tab === "decided" ? "on" : ""} onClick={() => setTab("decided")}>Decided</button>
-          </div>
+          <Tabs items={[["waiting", `Waiting (${waiting.length})`], ["decided", "Decided"]] as const} value={tab} onChange={setTab} />
           {tab === "waiting" ? (
             <>
               {waiting.length === 0 && <p className="muted small" style={{ padding: 8 }}>Nothing waiting. Sluice is inside your line.</p>}
@@ -106,7 +103,7 @@ export default function Approvals() {
         </section>
 
         {current ? (
-          <section className="card ap-detail">
+          <section className="card ap-detail" key={`${current.billId}:${current.period}`}>
             <div>
               <div className="row-between" style={{ gap: 8 }}>
                 <Pill kind={tag(current).kind}>{isOpen ? "Needs your approval" : tag(current).text}</Pill>

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { PageHead, Pill, TxLink } from "../components.tsx";
+import { PageHead, Pill, Tabs, TxLink } from "../components.tsx";
 import { fmt, when, type Model } from "../model.ts";
 import { useApp } from "../state.tsx";
 import "./activity.css";
@@ -108,9 +108,7 @@ export default function Activity() {
       </div>
       <section className="card ac-table">
         <div className="ac-toolbar">
-          <div className="tabs">
-            {FILTERS.map(([k, l]) => <button key={k} className={filter === k ? "on" : ""} onClick={() => setFilter(k)}>{l}</button>)}
-          </div>
+          <Tabs items={FILTERS} value={filter} onChange={setFilter} />
         </div>
         <div className="ac-scroll">
           <table>

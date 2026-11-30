@@ -105,6 +105,46 @@ input:focus, select:focus, textarea:focus { box-shadow: 0 0 0 3px var(--accent-s
   animation: shimmer 1.6s linear infinite;
 }
 
+/* ------------------------------------------ tabs, lists, toggles, links */
+/* Segmented tabs: one highlight that slides to the chosen tab. */
+.tabs { position: relative; }
+.tabs button { position: relative; z-index: 1; transition: color var(--t-fast) ease, transform var(--t-fast) var(--ease-out); }
+.tabs button:active { transform: scale(.96); }
+.tabs button.on { background: transparent; box-shadow: none; animation: none; }
+.tabs button:not(.on):hover { color: var(--text-primary); }
+.tab-ind {
+  position: absolute; left: 0; top: 3px; bottom: 3px; z-index: 0; border-radius: 6px;
+  background: var(--bg-surface); box-shadow: 0 1px 2px rgba(15, 47, 58, .08);
+  transition: transform var(--t-slow) var(--ease-spring), width var(--t-med) var(--ease-out);
+}
+
+/* The approvals list and its detail panel. */
+.ap-item { transition: background-color var(--t-fast) ease, border-color var(--t-fast) ease, transform var(--t-fast) var(--ease-out), box-shadow var(--t-med) ease; }
+.ap-item:hover { transform: translateX(3px); }
+.ap-item:active { transform: scale(.985); }
+.ap-detail { animation: rise-in var(--t-slow) var(--ease-out) both; }
+.ap-check { transition: background-color var(--t-fast) ease, padding var(--t-fast) var(--ease-out); }
+.ap-check:hover { background: var(--bg-canvas); }
+
+/* Small controls that used to snap. */
+.brand { transition: opacity var(--t-fast) ease, letter-spacing var(--t-med) var(--ease-out); }
+.brand:hover { letter-spacing: 3px; }
+.cs-disconnect { transition: opacity var(--t-fast) ease, color var(--t-fast) ease; }
+a.mono, a.small, td a, .card a { transition: color var(--t-fast) ease, opacity var(--t-fast) ease; }
+a.mono:hover, td a:hover { opacity: .75; }
+.st-toggle { transition: background-color var(--t-med) ease, transform var(--t-fast) var(--ease-out); cursor: pointer; }
+.st-toggle:active { transform: scale(.94); }
+.st-toggle i { transition: left var(--t-med) var(--ease-spring); }
+.vault-switch, .chip, .pill { transition: background-color var(--t-fast) ease, border-color var(--t-fast) ease, color var(--t-fast) ease, transform var(--t-fast) var(--ease-out); }
+.chip:hover { transform: translateY(-1px); }
+select { transition: border-color var(--t-fast) ease, box-shadow var(--t-fast) ease, background-color var(--t-fast) ease; }
+select:hover, input:hover:not(:focus):not([type=checkbox]) { border-color: var(--border-strong, var(--text-tertiary)); }
+input[type=checkbox] { transition: transform var(--t-fast) var(--ease-spring); }
+input[type=checkbox]:active { transform: scale(.85); }
+/* Table rows lift a little under the pointer. */
+table tbody tr { transition: background-color var(--t-fast) ease, box-shadow var(--t-fast) ease; }
+table tbody tr:hover { box-shadow: inset 3px 0 0 var(--accent-sluice); }
+
 /* ------------------------------------------------------ reduced motion */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

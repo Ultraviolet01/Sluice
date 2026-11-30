@@ -136,3 +136,29 @@ export function app(path: string): string {
   const q = window.location.hash.split("?")[1];
   return `#/app/${path}${q ? "?" + q : ""}`;
 }
+
+/** Segmented tabs with a highlight that slides to the chosen one. */
+export function Tabs<K extends string>({ items, value, onChange }: { items: readonly (readonly [K, string])[]; value: K; onChange: (k: K) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [ind, setInd] = useState<{ left: number; width: number } | null>(null);
+  const labels = items.map((i) => i[1]).join("|");
+  useLayoutEffect(() => {
+    const place = () => {
+      const el = ref.current?.querySelector<HTMLElement>("button.on");
+      if (el) setInd({ left: el.offsetLeft, width: el.offsetWidth });
+    };
+    place();
+    const ro = new ResizeObserver(place);
+    if (ref.current) ro.observe(ref.current);
+    document.fonts?.ready.then(place).catch(() => {});
+    return () => ro.disconnect();
+  }, [value, labels]);
+  return (
+    <div className="tabs" ref={ref} role="tablist">
+      {ind && <span className="tab-ind" aria-hidden="true" style={{ transform: `translateX(${ind.left}px)`, width: ind.width }} />}
+      {items.map(([k, l]) => (
+        <button key={k} role="tab" aria-selected={value === k} className={value === k ? "on" : ""} onClick={() => onChange(k)}>{l}</button>
+      ))}
+    </div>
+  );
+}
