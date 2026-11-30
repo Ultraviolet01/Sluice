@@ -18,15 +18,15 @@ Criteria and weights from the Aevum Builder Challenge #1 starter guide.
 
 | Item | Status |
 |---|---|
-| Public GitHub repository | Make the repository public before submitting |
-| Evidence of Aevum integration | The vault deploys to Aevum Testnet (chain 44005) and pays in tUSD8 `0x4565…3483`. Add the vault address and explorer links after deploying |
-| Live deployment | Dashboard (`web/`) plus the agent on GitHub Actions. Add the hosted link |
+| Public GitHub repository | Done: https://github.com/Ultraviolet01/Sluice (public, MIT) |
+| Evidence of Aevum integration | Done: contracts deployed and verified on Aevum Testnet (chain 44005), paying in tUSD8 `0x4565…3483`, plus an ERC-8004 identity registry. Addresses and transactions in [VERIFIED.md](VERIFIED.md) |
+| Live deployment | Done: dashboard https://usesluice.vercel.app, agent and Telegram bot on Railway |
 | Project documentation | This folder and the READMEs |
 | No keys or `.env` in the repository or history | `.env` is in `.gitignore`; no key has ever been committed |
 | README lets a stranger run it | `npm run verify` at the root, then the steps in the README |
-| Deployed on the official testnet | Pending deployment |
+| Deployed on the official testnet | Done: Aevum Testnet, chain 44005 |
 | Demo video without login | https://youtu.be/RquoIjXKTAc (2:58, public) |
-| Every team member listed and registered | On DoraHacks |
+| Every team member listed and registered | Solo entry: ultraviolet01. Register on DoraHacks |
 
 ## Roadmap to mainnet
 
