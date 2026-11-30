@@ -4,7 +4,7 @@
 
 **Live:** https://usesluice.vercel.app · **Demo video:** https://youtu.be/RquoIjXKTAc · Telegram: [@Sluice1_bot](https://t.me/Sluice1_bot)
 
-[![Sluice holding a lookalike vendor's bill for the owner: the payee is registered at a different address](docs/img/approvals.jpg)](https://usesluice.vercel.app)
+[![Sluice holding a lookalike vendor's bill for the owner: the payee is registered at a different address](https://raw.githubusercontent.com/Ultraviolet01/Sluice/main/docs/img/approvals.jpg)](https://usesluice.vercel.app)
 
 *A real bill held on Aevum Testnet: the payee resembles a vendor the company already pays, but the ERC-8004 registry has that vendor at a different address.*
 
