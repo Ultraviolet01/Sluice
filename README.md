@@ -2,15 +2,19 @@
 
 **An AI agent that pays your company's bills, but can't spend past the line you set.**
 
+**Live:** https://usesluice.vercel.app · **Demo video:** https://youtu.be/RquoIjXKTAc · Telegram: [@Sluice1_bot](https://t.me/Sluice1_bot)
+
+[![Sluice holding a lookalike vendor's bill for the owner: the payee is registered at a different address](docs/img/approvals.jpg)](https://usesluice.vercel.app)
+
+*A real bill held on Aevum Testnet: the payee resembles a vendor the company already pays, but the ERC-8004 registry has that vendor at a different address.*
+
 Small and mid-size companies have no treasury team. Bills are paid by hand, cash runs short without warning, and fake "we changed our bank details" invoices cost US businesses $2.77 billion in 2024 ([FBI IC3](https://www.ic3.gov/AnnualReport/Reports/2024_IC3Report.pdf)). An AI agent could do the work, but handing it a wallet key lets it spend everything, including on the next phishing invoice.
 
 Sluice keeps the money in the company's own vault on **QDay Aevum** and lets the agent settle only the bills the owner listed: that payee, that amount, that schedule. Anything outside the owner's limits waits for the owner. The rules live in the contract, so they hold even if the agent's model is fooled or its key is stolen.
 
-**Live:** https://usesluice.vercel.app · **Demo video:** https://youtu.be/RquoIjXKTAc · Telegram: [@Sluice1_bot](https://t.me/Sluice1_bot)
-
 **Contents:** [Proven live](#proven-live-on-aevum-testnet) · [How it works](#how-it-works) · [Who it's for](#who-its-for) · [Guardrails](#guardrails-enforced-on-chain) · [Check it](#check-it) · [Run it yourself](#run-it-yourself) · [API reference](#api-reference) · [Known limits](#known-limits) · [**Roadmap**](#roadmap-to-mainnet) · [Team](#team)
 
-Built for **Aevum Builder Challenge #1** · tracks: Native AI Assistants, Invoice Payments.
+Built for **Aevum Builder Challenge #1** · tracks: Native AI Assistants, Invoice Payments, Confirmation of Payee.
 
 > All code in this repository was written during the build window (Nov 16 to Dec 11, 2026).
 
