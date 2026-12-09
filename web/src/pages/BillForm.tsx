@@ -4,7 +4,7 @@ import { Modal } from "../components.tsx";
 import { toUnits, type Model } from "../model.ts";
 import { useApp } from "../state.tsx";
 import { flagLabel, readInvoice } from "../invoice.ts";
-import { confirmPayee, copLine, useIdentities } from "../payee.ts";
+import { copFor, useIdentities } from "../payee.ts";
 
 /** Lists a bill on the vault (addBill), optionally drafted from an invoice by Claude. */
 export function BillForm({ onClose }: { onClose: () => void }) {
@@ -16,7 +16,7 @@ export function BillForm({ onClose }: { onClose: () => void }) {
   const [err, setErr] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
   const ids = useIdentities();
-  const cop = ids && isAddress(f.payee) && f.label.trim() ? copLine(confirmPayee(f.payee, f.label, ids), f.payee, Boolean(model?.payees.some((x) => x.allowed && !x.blocked && x.addr.toLowerCase() === f.payee.toLowerCase()))) : null;
+  const cop = isAddress(f.payee) && f.label.trim() ? copFor(ids, f.payee, f.label, Boolean(model?.payees.some((x) => x.allowed && !x.blocked && x.addr.toLowerCase() === f.payee.toLowerCase()))) : null;
 
   async function readOne(file: File) {
     setReading(true);

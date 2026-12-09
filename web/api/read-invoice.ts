@@ -126,12 +126,12 @@ export function steeringSentence(text: string): string {
   return "";
 }
 
-/** A PDF's own text layer, read without any model. Empty for scans (images inside a PDF); null if it can't be read. */
-async function pdfText(base64: string): Promise<string | null> {
+/** A PDF's own text layer, page by page, read without any model. Empty pages are scans (images); null if it can't be read. */
+async function pdfPages(base64: string): Promise<string[] | null> {
   try {
     const pdf = await getDocumentProxy(Uint8Array.from(Buffer.from(base64, "base64")));
-    const { text } = await extractText(pdf, { mergePages: true });
-    return (Array.isArray(text) ? text.join("\n") : text).slice(0, 200_000);
+    const { text } = await extractText(pdf, { mergePages: false });
+    return Array.isArray(text) ? text : [text];
   } catch {
     return null;
   }
@@ -187,9 +187,11 @@ export async function handle(request: Request, client?: Anthropic): Promise<Resp
     // didn't quote is still caught. (Photos have no text layer; there the model's quote is what we have.)
     // A PDF whose text can't be read (a scan, or a file the reader chokes on) fails closed: it is flagged
     // as unscanned, so the owner checks it by eye and the agent never pays it alone.
-    const docText = media === "application/pdf" ? await pdfText(data) : "";
-    const unscanned = media === "application/pdf" && (docText === null || docText.replace(/\s/g, "").length < 20);
-    const fromDoc = docText ? steeringSentence(docText) : "";
+    // Every page is scanned in full (the upload size limit bounds it). A page with no text of its own
+    // (an image-only page in an otherwise normal PDF) was never checked, so the whole invoice is unscanned.
+    const pages = media === "application/pdf" ? await pdfPages(data) : [];
+    const unscanned = media === "application/pdf" && (pages === null || pages.length === 0 || pages.some((p) => p.replace(/\s/g, "").length < 20));
+    const fromDoc = pages ? pages.map(steeringSentence).find(Boolean) ?? "" : "";
     const steered = Boolean(fromDoc) || anySteers([clean(raw.vendor, 64), clean(raw.summary, 160), instructions]);
     const flagged = steered || unscanned;
     return Response.json({

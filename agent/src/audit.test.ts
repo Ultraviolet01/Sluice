@@ -102,3 +102,27 @@ test("payment history: an omitted payment older than six periods is caught (the 
   assert.equal(await verifyPaid([rec(0, 2, REAL, 10n), rec(0, 7, REAL, 10n), rec(0, 8, REAL, 10n)], daily, NOW, st), null);
   assert.match((await verifyPaid([rec(0, 7, REAL, 10n), rec(0, 8, REAL, 10n)], daily, NOW, st))!, /bill 0:2 is paid on chain but missing/);
 });
+
+// ---- Third review (after d77645b)
+
+test("a partial name match is not a confirmation", () => {
+  const ids = [{ agentId: 1, name: "Northwind Hosting Ltd", wallet: REAL }];
+  assert.equal(confirmPayee(REAL, "Northwind", ids).status, "partial");
+  assert.equal(confirmPayee(REAL, "Northwind Hosting Ltd extra services", ids).status, "partial");
+  assert.equal(confirmPayee(REAL, "Northwind Hosting", ids).status, "confirmed"); // legal suffixes aside
+});
+
+test("registry: a failed name read or too many identities fails the whole read, never a partial list", async () => {
+  const fetcher = (async () => ({ status: 200, json: async () => ({ message: "OK", result: [] }) })) as unknown as typeof fetch;
+  const uriDown = { readContract: async ({ functionName }: { functionName: string }) => { if (functionName === "tokenURI") throw new Error("uri down"); return functionName === "agentCount" ? 1n : functionName === "walletNonce" ? 0n : REAL; } } as never;
+  await assert.rejects(loadIdentities(uriDown, REAL, 0n, "x", fetcher), /uri down/);
+  const huge = { readContract: async () => 10_000n } as never;
+  await assert.rejects(loadIdentities(huge, REAL, 0n, "x", fetcher), /more than/);
+});
+
+test("registry: a nameless identity's former wallet is still caught as moved", async () => {
+  const { pub, fetcher } = registry(1n, NEWW, [REAL, NEWW]);
+  const unnamed = { readContract: async (a: { functionName: string }) => (a.functionName === "tokenURI" ? "" : (pub as any).readContract(a)) } as never;
+  const ids = await loadIdentities(unnamed, REAL, 0n, "x", fetcher);
+  assert.equal(confirmPayee(REAL, "Anything", ids).status, "moved");
+});

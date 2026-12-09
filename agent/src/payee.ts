@@ -39,10 +39,11 @@ export type Confirmation =
   | { status: "impostor"; identity: Identity } // the name is registered, at another address
   | { status: "moved"; identity: Identity } // the address was this business's wallet, and it has moved away
   | { status: "ambiguous"; identity: Identity; others: Identity[] } // more than one identity claims the bill's name
+  | { status: "partial"; identity: Identity } // registered at this address under a name that only partly matches the bill's
   | { status: "unregistered" };
 
 const SUFFIX = new Set(["ltd", "limited", "inc", "llc", "plc", "co", "corp", "gmbh", "sa", "the"]);
-const words = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter((w) => w && !SUFFIX.has(w));
+const words = (s: string) => s.replace(/^\s*\[flagged invoice\]\s*/i, "").toLowerCase().replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter((w) => w && !SUFFIX.has(w));
 
 /** Does the bill's name refer to this registered business? All of one side's words appear in the other. */
 export function sameBusiness(billName: string, registered: string): boolean {
@@ -50,6 +51,12 @@ export function sameBusiness(billName: string, registered: string): boolean {
   if (!a.length || !b.length) return false;
   const inA = new Set(a), inB = new Set(b);
   return b.every((w) => inA.has(w)) || a.every((w) => inB.has(w));
+}
+
+/** The same business words on both sides (legal suffixes like "Ltd" aside): what a confirmation needs. */
+export function exactBusiness(billName: string, registered: string): boolean {
+  const a = new Set(words(billName)), b = new Set(words(registered));
+  return a.size > 0 && a.size === b.size && [...a].every((w) => b.has(w));
 }
 
 /** Pure, so it is tested: what the registry says about this payee and this bill name. */
@@ -60,7 +67,9 @@ export function confirmPayee(payee: string, billName: string, ids: Identity[]): 
     // Registration is open, so a name is a claim, not proof. If another identity at another wallet
     // claims the same business, the registry can't say which is real: fail closed, the owner decides.
     const others = ids.filter((i) => i.agentId !== owner.agentId && i.wallet.toLowerCase() !== payee.toLowerCase() && sameBusiness(billName, i.name));
-    return others.length ? { status: "ambiguous", identity: owner, others } : { status: "confirmed", identity: owner };
+    if (others.length) return { status: "ambiguous", identity: owner, others };
+    // "Northwind" on the bill against "Northwind Hosting Ltd" registered: close, but not the same name.
+    return exactBusiness(billName, owner.name) ? { status: "confirmed", identity: owner } : { status: "partial", identity: owner };
   }
   const left = ids.find((i) => i.former?.some((w) => w.toLowerCase() === payee.toLowerCase()));
   if (left) return { status: "moved", identity: left };
@@ -74,9 +83,13 @@ export function describe(c: Confirmation, payee: string): string | null {
   if (c.status === "mismatch") return `the address ${short(payee)} is registered to ${c.identity.name} (ERC-8004 #${c.identity.agentId}), not the business on the bill`;
   if (c.status === "impostor") return `${c.identity.name} is registered (ERC-8004 #${c.identity.agentId}) at ${short(c.identity.wallet)}, not at ${short(payee)}`;
   if (c.status === "ambiguous") return `${c.others.length + 1} ERC-8004 identities claim this business (${[c.identity, ...c.others].map((i) => `#${i.agentId} at ${short(i.wallet)}`).join(", ")}); the registry can't tell which is real`;
+  if (c.status === "partial") return `the address is registered as ${c.identity.name} (ERC-8004 #${c.identity.agentId}), which only partly matches the bill's name`;
   if (c.status === "moved") return `${c.identity.name} (ERC-8004 #${c.identity.agentId}) used to be paid at ${short(payee)}, but moved its payment wallet${/^0x0{40}$/i.test(c.identity.wallet) ? " and has none registered now" : ` to ${short(c.identity.wallet)}`}`;
   return null;
 }
+
+/** Above this, the read fails (closed) rather than reading part of the registry. */
+export const MAX_IDENTITIES = 2000;
 
 /** Pure, so it is tested: each identity's wallets in order, from its MetadataSet("agentWallet") events. */
 export function walletHistory(events: { agentId: number; wallet: Address }[]): Map<number, Address[]> {
@@ -141,10 +154,12 @@ export async function loadIdentities(pub: PublicClient, registry: Address = IDEN
       console.warn(`[warn] ERC-8004 wallet history unavailable; unregistered payees go to the owner this round: ${(e as Error).message}`);
     }
     const n = Number(await pub.readContract({ address: registry, abi: IDENTITY_ABI, functionName: "agentCount" }));
-    const ids = await Promise.all(Array.from({ length: Math.min(n, 500) }, async (_, i) => {
+    // Every identity is read, or the whole read fails: a partial registry could hide a moved wallet.
+    if (n > MAX_IDENTITIES) throw new Error(`the registry has ${n} identities, more than the ${MAX_IDENTITIES} read per round`);
+    const ids = await Promise.all(Array.from({ length: n }, async (_, i) => {
       const agentId = BigInt(i + 1);
       const [uri, wallet, nonce] = await Promise.all([
-        pub.readContract({ address: registry, abi: IDENTITY_ABI, functionName: "tokenURI", args: [agentId] }).catch(() => ""),
+        pub.readContract({ address: registry, abi: IDENTITY_ABI, functionName: "tokenURI", args: [agentId] }),
         pub.readContract({ address: registry, abi: IDENTITY_ABI, functionName: "getAgentWallet", args: [agentId] }),
         pub.readContract({ address: registry, abi: IDENTITY_ABI, functionName: "walletNonce", args: [agentId] }),
       ]);
@@ -159,7 +174,7 @@ export async function loadIdentities(pub: PublicClient, registry: Address = IDEN
       return { agentId: i + 1, name: nameFromURI(uri as string), wallet: wallet as Address, former: formerWallets(past, wallet as Address), historyKnown };
     }));
     // An identity with no wallet now is kept when it has former ones: paying its old address is what to catch.
-  return ids.filter((x) => x.name && (!/^0x0{40}$/i.test(x.wallet) || x.former.length > 0));
+  return ids.filter((x) => x.former.length > 0 || (x.name && !/^0x0{40}$/i.test(x.wallet)));
 }
 
 /** Wallet events that bound a real wallet (not an unset or a transfer's reset). */

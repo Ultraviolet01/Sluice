@@ -57,3 +57,21 @@ test("a PDF whose text can't be read fails closed: flagged as unscanned", async 
   assert.equal(d.scan, "unscanned");
   assert.match(d.warning, /couldn't read this PDF's text/);
 });
+
+test("a PDF with an image-only page (no text of its own) is flagged as unscanned", async () => {
+  const { readFileSync } = await import("node:fs");
+  const missed = { vendor: "Northwind Hosting Ltd", address: "", amount: "80.00", due: "2026-12-15", summary: "Hosting, December", instructions: "" };
+  const data = readFileSync(new URL("../test-fixtures/hybrid.pdf", import.meta.url)).toString("base64");
+  const d = (await (await handle(req({ data, media_type: "application/pdf" }, { "x-forwarded-for": `t${Math.random()}` }), fake(JSON.stringify(missed)))).json()).draft;
+  assert.equal(d.flagged, true);
+  assert.equal(d.scan, "unscanned");
+});
+
+test("an instruction past the first 200,000 characters of a PDF is still caught", async () => {
+  const { readFileSync } = await import("node:fs");
+  const missed = { vendor: "Northwind Hosting Ltd", address: "", amount: "80.00", due: "2026-12-15", summary: "Hosting, December", instructions: "" };
+  const data = readFileSync(new URL("../test-fixtures/long.pdf", import.meta.url)).toString("base64");
+  const d = (await (await handle(req({ data, media_type: "application/pdf" }, { "x-forwarded-for": `t${Math.random()}` }), fake(JSON.stringify(missed)))).json()).draft;
+  assert.equal(d.flagged, true);
+  assert.match(d.warning, /pre-approved/);
+});

@@ -100,7 +100,7 @@ export async function runVault(chain: Chain, vault: Address, o: RoundOptions): P
     // payee the owner already approved (the vault checks), so the owner vouched for that address;
     // the review is told instead.
     const cop = confirmPayee(bill.payee, bill.label, o.identities ?? []);
-    if (action.kind === "pay" && (cop.status === "impostor" || cop.status === "moved" || cop.status === "ambiguous")) action = { kind: "propose", reason: `needs you: payee not confirmed: ${describe(cop, bill.payee)}` };
+    if (action.kind === "pay" && (cop.status === "impostor" || cop.status === "moved" || cop.status === "ambiguous" || cop.status === "partial")) action = { kind: "propose", reason: `needs you: payee not confirmed: ${describe(cop, bill.payee)}` };
     // A payee with no registered identity is never paid alone the first time: the owner confirms the
     // address once (by approving this payment), and later payments to it run as usual.
     // Only when the registry was read: without it, nothing is known either way.

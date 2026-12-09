@@ -3,7 +3,7 @@ import { PageHead, Pill, Search, Tabs, TxLink } from "../components.tsx";
 import { short } from "../chain.ts";
 import { ago, dayLabel, fmt, type ApprovalRow, type Model } from "../model.ts";
 import { useApp } from "../state.tsx";
-import { confirmPayee, copLine, useIdentities, type Identity } from "../payee.ts";
+import { copFor, useIdentities, type Registry } from "../payee.ts";
 import anchor from "../assets/icons/anchor.svg";
 import shield from "../assets/icons/shield.svg";
 import check from "../assets/icons/check.svg";
@@ -23,11 +23,11 @@ function noteText(a: ApprovalRow): string {
   return n && n.toLowerCase() !== a.why.toLowerCase() ? n[0].toUpperCase() + n.slice(1) : "";
 }
 
-function checks(m: Model, a: ApprovalRow, ids: Identity[] | null) {
+function checks(m: Model, a: ApprovalRow, ids: Registry) {
   const p = m.payees.find((x) => x.addr.toLowerCase() === a.payee.toLowerCase());
   const s = m.session;
   const after = m.balance - a.amount;
-  const cop = ids ? copLine(confirmPayee(a.payee, a.label, ids), a.payee, Boolean(p?.allowed && !p?.blocked)) : null;
+  const cop = copFor(ids, a.payee, a.label, Boolean(p?.allowed && !p?.blocked));
   return [
     ...(cop ? [{ label: cop.text, pass: cop.ok === true }] : []),
     { label: "Payee not on the blocklist", pass: !p?.blocked, fail: "Blocked: cannot be paid" },
