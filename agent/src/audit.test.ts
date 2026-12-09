@@ -126,3 +126,31 @@ test("registry: a nameless identity's former wallet is still caught as moved", a
   const ids = await loadIdentities(unnamed, REAL, 0n, "x", fetcher);
   assert.equal(confirmPayee(REAL, "Anything", ids).status, "moved");
 });
+
+// ---- Fourth review (after 2c2ea33)
+
+import { runVault } from "./loop.ts";
+
+test("a nameless identity with unverifiable history is kept, and an old payee's payment goes to the owner", async () => {
+  // Registered at REAL (no readable name), moved to NEWW; the explorer returns nothing.
+  const { pub, fetcher } = registry(1n, NEWW, []);
+  const unnamed = { readContract: async (a: { functionName: string }) => (a.functionName === "tokenURI" ? "" : (pub as any).readContract(a)) } as never;
+  const ids = await loadIdentities(unnamed, REAL, 0n, "x", fetcher);
+  assert.equal(ids.length, 1);
+  assert.equal(ids[0].historyKnown, false);
+  // A vault bill to REAL, which the owner paid before: it must not run alone.
+  const b: Bill = { id: 0, payee: REAL, amount: 10n, firstDue: NOW, intervalDays: 0, active: true, critical: false, label: "Old vendor" };
+  const calls: string[] = [];
+  const view = { vault: REAL, paused: false, balance: 10n ** 9n, cashBuffer: 0n, approvalThreshold: 10n ** 9n,
+    session: { perPaymentCap: 10n ** 9n, dailyCap: 10n ** 9n, expiresAt: NOW + 30 * DAY, active: true }, spent: 0n, bills: [b],
+    paid: [{ billId: 9, period: 0, payee: REAL, amount: 10n, ownerApproved: true }] };
+  const chain = {
+    agent: ATTACKER, discover: async () => [], gas: async () => 10n ** 18n, notifyChat: async () => "", now: async () => NOW,
+    read: async () => view, status: async () => 0, check: async () => ({ band: 0, reason: 0 }),
+    pay: async (_v: unknown, id: number, p: number) => { calls.push(`pay ${id}/${p}`); return "0x1"; },
+    propose: async (_v: unknown, id: number, p: number) => { calls.push(`propose ${id}/${p}`); return "0x2"; },
+  };
+  await runVault(chain as never, REAL, { dryRun: false, identities: ids, registry: "loaded", reviewer: { review: async () => null } as never });
+  assert.ok(!calls.some((c) => c.startsWith("pay")), calls.join("|"));
+  assert.ok(calls.some((c) => c.startsWith("propose 0/0")), calls.join("|"));
+});

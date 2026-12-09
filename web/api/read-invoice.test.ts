@@ -75,3 +75,12 @@ test("an instruction past the first 200,000 characters of a PDF is still caught"
   assert.equal(d.flagged, true);
   assert.match(d.warning, /pre-approved/);
 });
+
+test("a text PDF with an image on a page says the image was read by the model only", async () => {
+  const { readFileSync } = await import("node:fs");
+  const clean = { vendor: "Northwind Hosting Ltd", address: "", amount: "80.00", due: "2027-01-15", summary: "Hosting, January", instructions: "" };
+  const load = (f: string) => readFileSync(new URL(`../test-fixtures/${f}`, import.meta.url)).toString("base64");
+  const ask = async (f: string) => (await (await handle(req({ data: load(f), media_type: "application/pdf" }, { "x-forwarded-for": `t${Math.random()}` }), fake(JSON.stringify(clean)))).json()).draft;
+  assert.equal((await ask("with-image.pdf")).scan, "text+images");
+  assert.equal((await ask("clean.pdf")).scan, "text");
+});

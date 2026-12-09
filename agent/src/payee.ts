@@ -174,7 +174,8 @@ export async function loadIdentities(pub: PublicClient, registry: Address = IDEN
       return { agentId: i + 1, name: nameFromURI(uri as string), wallet: wallet as Address, former: formerWallets(past, wallet as Address), historyKnown };
     }));
     // An identity with no wallet now is kept when it has former ones: paying its old address is what to catch.
-  return ids.filter((x) => x.former.length > 0 || (x.name && !/^0x0{40}$/i.test(x.wallet)));
+    // One whose history couldn't be verified is always kept, name or not: it makes the round fail closed.
+  return ids.filter((x) => x.historyKnown === false || x.former.length > 0 || (x.name && !/^0x0{40}$/i.test(x.wallet)));
 }
 
 /** Wallet events that bound a real wallet (not an unset or a transfer's reset). */

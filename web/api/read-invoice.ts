@@ -5,7 +5,7 @@
 // Needs ANTHROPIC_API_KEY in the host's environment.
 
 import Anthropic from "@anthropic-ai/sdk";
-import { extractText, getDocumentProxy } from "unpdf";
+import { extractText, getDocumentProxy, getResolvedPDFJS } from "unpdf";
 
 // Claude Haiku 5.5: the cheapest current model, reads PDFs and photos well. Every field is
 // re-checked below and by the owner before signing, so a cheap model is safe here.
@@ -126,12 +126,22 @@ export function steeringSentence(text: string): string {
   return "";
 }
 
-/** A PDF's own text layer, page by page, read without any model. Empty pages are scans (images); null if it can't be read. */
-async function pdfPages(base64: string): Promise<string[] | null> {
+/**
+ * A PDF's own text layer, page by page, read without any model, and whether any page draws an image
+ * (whose content plain code can't read: no OCR). Empty pages are scans; null if it can't be read.
+ */
+async function pdfPages(base64: string): Promise<{ text: string[]; images: boolean } | null> {
   try {
     const pdf = await getDocumentProxy(Uint8Array.from(Buffer.from(base64, "base64")));
     const { text } = await extractText(pdf, { mergePages: false });
-    return Array.isArray(text) ? text : [text];
+    const { OPS } = await getResolvedPDFJS();
+    const draw = new Set([OPS.paintImageXObject, OPS.paintInlineImageXObject, OPS.paintImageMaskXObject, OPS.paintImageXObjectRepeat, OPS.paintInlineImageXObjectGroup].filter((x) => x !== undefined));
+    let images = false;
+    for (let i = 1; i <= pdf.numPages && !images; i++) {
+      const ops = await (await pdf.getPage(i)).getOperatorList();
+      images = ops.fnArray.some((f: number) => draw.has(f));
+    }
+    return { text: Array.isArray(text) ? text : [text], images };
   } catch {
     return null;
   }
@@ -189,9 +199,9 @@ export async function handle(request: Request, client?: Anthropic): Promise<Resp
     // as unscanned, so the owner checks it by eye and the agent never pays it alone.
     // Every page is scanned in full (the upload size limit bounds it). A page with no text of its own
     // (an image-only page in an otherwise normal PDF) was never checked, so the whole invoice is unscanned.
-    const pages = media === "application/pdf" ? await pdfPages(data) : [];
-    const unscanned = media === "application/pdf" && (pages === null || pages.length === 0 || pages.some((p) => p.replace(/\s/g, "").length < 20));
-    const fromDoc = pages ? pages.map(steeringSentence).find(Boolean) ?? "" : "";
+    const doc = media === "application/pdf" ? await pdfPages(data) : { text: [], images: false };
+    const unscanned = media === "application/pdf" && (doc === null || doc.text.length === 0 || doc.text.some((p) => p.replace(/\s/g, "").length < 20));
+    const fromDoc = doc ? doc.text.map(steeringSentence).find(Boolean) ?? "" : "";
     const steered = Boolean(fromDoc) || anySteers([clean(raw.vendor, 64), clean(raw.summary, 160), instructions]);
     const flagged = steered || unscanned;
     return Response.json({
@@ -202,8 +212,10 @@ export async function handle(request: Request, client?: Anthropic): Promise<Resp
         due: /^\d{4}-\d{2}-\d{2}$/.test(due) ? due : "",
         summary: clean(raw.summary, 160),
         flagged,
-        // "unscanned": the PDF's text couldn't be checked by plain code. "photo": images are read by the model only.
-        scan: media === "application/pdf" ? (unscanned ? "unscanned" : "text") : "photo",
+        // "text": every page's text was scanned and there are no images. "text+images": the text was scanned,
+        // but images on its pages (logos, stamps, or a picture of text) were read by the model only.
+        // "unscanned": the PDF's text couldn't be checked by plain code. "photo": read by the model only.
+        scan: media === "application/pdf" ? (unscanned ? "unscanned" : doc?.images ? "text+images" : "text") : "photo",
         warning: steered
           ? instructions || fromDoc || "Text in this invoice tries to instruct software"
           : unscanned ? "Sluice couldn't read this PDF's text to scan it for hidden instructions (a scanned or damaged file)" : "",

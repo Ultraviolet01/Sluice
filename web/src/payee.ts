@@ -14,6 +14,7 @@ export const IDENTITY_ABI = parseAbi([
   "function agentCount() view returns (uint256)",
   "function tokenURI(uint256 agentId) view returns (string)",
   "function getAgentWallet(uint256 agentId) view returns (address)",
+  "function walletNonce(uint256 agentId) view returns (uint256)",
 ]);
 
 /** The block the registry was deployed at: nothing earlier can hold its events. */
@@ -28,6 +29,8 @@ export interface Identity {
   agentId: number;
   name: string;
   wallet: Address;
+  /** False when its wallet history could not be verified against walletNonce. */
+  historyKnown?: boolean;
   /** Wallets this identity used before and has since moved away from, from the registry's own history. */
   former?: Address[];
 }
@@ -143,24 +146,30 @@ export async function loadIdentities(pub: PublicClient, registry: Address = IDEN
   {
     // Past wallets. If the history can't be read, the moved-wallet check is skipped (and said); the rest still runs.
     let history = new Map<number, Address[]>();
+    let historyRead = true;
     try {
       history = walletHistory(await walletEvents(registry, fromBlock, api));
     } catch (e) {
-      console.warn(`[warn] ERC-8004 wallet history unavailable, moved-wallet check skipped: ${(e as Error).message}`);
+      historyRead = false;
+      console.warn(`[warn] ERC-8004 wallet history unavailable: ${(e as Error).message}`);
     }
     const n = Number(await pub.readContract({ address: registry, abi: IDENTITY_ABI, functionName: "agentCount" }));
     // Every identity is read, or the whole read fails: a partial registry could hide a moved wallet.
     if (n > MAX_IDENTITIES) throw new Error(`the registry has ${n} identities, more than the ${MAX_IDENTITIES} read per round`);
     const ids = await Promise.all(Array.from({ length: n }, async (_, i) => {
       const agentId = BigInt(i + 1);
-      const [uri, wallet] = await Promise.all([
+      const [uri, wallet, nonce] = await Promise.all([
         pub.readContract({ address: registry, abi: IDENTITY_ABI, functionName: "tokenURI", args: [agentId] }),
         pub.readContract({ address: registry, abi: IDENTITY_ABI, functionName: "getAgentWallet", args: [agentId] }),
+        pub.readContract({ address: registry, abi: IDENTITY_ABI, functionName: "walletNonce", args: [agentId] }),
       ]);
-      return { agentId: i + 1, name: nameFromURI(uri as string), wallet: wallet as Address, former: formerWallets(history.get(i + 1) ?? [], wallet as Address) };
+      const past = history.get(i + 1) ?? [];
+      // Same rule as the agent: real-wallet events must be exactly walletNonce + 1.
+      const historyKnown = historyRead && past.filter((w) => !/^0x0{40}$/i.test(w)).length === Number(nonce as bigint) + 1;
+      return { agentId: i + 1, name: nameFromURI(uri as string), wallet: wallet as Address, former: formerWallets(past, wallet as Address), historyKnown };
     }));
     // An identity with no wallet now is kept when it has former ones: paying its old address is what to catch.
-    return ids.filter((x) => x.former.length > 0 || (x.name && !/^0x0{40}$/i.test(x.wallet)));
+    return ids.filter((x) => x.historyKnown === false || x.former.length > 0 || (x.name && !/^0x0{40}$/i.test(x.wallet)));
   }
 }
 
@@ -181,8 +190,12 @@ export function useIdentities(): Registry {
 
 /** The line for a payee, or null while the registry loads. A failed read says so: it is not "not registered". */
 export function copFor(reg: Registry, payee: string, billName: string, approved = false): { ok: boolean | null; text: string } | null {
-  if (reg === "unavailable") return { ok: false, text: "Couldn't read the ERC-8004 registry, so this payee can't be checked right now. Sluice won't pay alone this round either" };
-  return reg ? copLine(confirmPayee(payee, billName, reg), payee, approved) : null;
+  // These are the browser's own reads: they say what this screen could check, not what the agent decided.
+  if (reg === "unavailable") return { ok: false, text: "This page couldn't read the ERC-8004 registry, so the payee can't be checked here right now. Check the address with the vendor" };
+  if (!reg) return null;
+  const line = copLine(confirmPayee(payee, billName, reg), payee, approved);
+  if (reg.some((i) => i.historyKnown === false)) return { ok: line.ok === false ? false : null, text: `${line.text}. The registry's wallet history couldn't be verified here, so a vendor's move away from this address can't be ruled out` };
+  return line;
 }
 
 /** A short line for the screens: tone and text. */

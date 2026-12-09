@@ -12,7 +12,7 @@ export function BillForm({ onClose }: { onClose: () => void }) {
   const today = new Date().toISOString().slice(0, 10);
   const [f, setF] = useState({ label: "", payee: "", amount: "", due: today, repeat: "0", invoiceText: "", critical: false });
   const [flag, setFlag] = useState<{ warning: string; checked: boolean; unscanned?: boolean } | null>(null);
-  const [photo, setPhoto] = useState(false);
+  const [modelOnly, setModelOnly] = useState<"" | "photo" | "images">("");
   const [err, setErr] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
   const ids = useIdentities();
@@ -24,7 +24,7 @@ export function BillForm({ onClose }: { onClose: () => void }) {
     try {
       const d = await readInvoice(file);
       setFlag(d.flagged ? { warning: d.warning || "", checked: false, unscanned: d.scan === "unscanned" } : null);
-      setPhoto(d.scan === "photo");
+      setModelOnly(d.scan === "photo" ? "photo" : d.scan === "text+images" ? "images" : "");
       setF((x) => ({ ...x, label: d.vendor || x.label, payee: d.address || x.payee, amount: d.amount || x.amount, due: d.due || x.due, invoiceText: d.summary || "" }));
     } catch (e) {
       setErr(`${(e as Error).message}. You can still fill the bill in by hand.`);
@@ -102,7 +102,7 @@ export function BillForm({ onClose }: { onClose: () => void }) {
         </div>
       )}
       {f.invoiceText && <p className="faint xs" style={{ marginTop: 8 }}>From the invoice: {f.invoiceText}. Check every field before you sign.</p>}
-      {photo && !flag && <p className="faint xs" style={{ marginTop: 4 }}>A photo is read by the model only (no text scan): check it for notes aimed at software.</p>}
+      {modelOnly && !flag && <p className="faint xs" style={{ marginTop: 4 }}>{modelOnly === "photo" ? "A photo is read by the model only (no text scan)" : "The PDF's text was scanned, but its images were read by the model only"}: check them for notes aimed at software.</p>}
       {err && <p className="xs" style={{ color: "var(--status-critical)", marginTop: 8 }}>{err}</p>}
       <div className="row-between" style={{ marginTop: 18, justifyContent: "flex-end" }}>
         <button className="btn btn-secondary" onClick={onClose}>Cancel</button>

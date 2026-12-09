@@ -189,7 +189,7 @@ You need Node.js 22.
 npm run verify
 ```
 
-Ends `VERIFY PASSED: contracts, agent, bot and web`: 64 contract tests (vault, factory, ERC-8004 registry, the attack suite and randomised runs), the agent's typecheck and 79 tests (including the reviews' attacks: identity squatting, forged and missing payment records, a dropped wallet move that still matches the old count, an unreadable or empty registry, an omitted payment outside the recent window, a partial registry read, a partial name match) (including 2,000-case randomised checks), the bot's tests, the web tests, and the web build.
+Ends `VERIFY PASSED: contracts, agent, bot and web`: 64 contract tests (vault, factory, ERC-8004 registry, the attack suite and randomised runs), the agent's typecheck and 80 tests (including the reviews' attacks: identity squatting, forged and missing payment records, a dropped wallet move that still matches the old count, an unreadable or empty registry, an omitted payment outside the recent window, a partial registry read, a partial name match) (including 2,000-case randomised checks), the bot's tests, the web tests, and the web build.
 
 ### See the agent work, locally
 
