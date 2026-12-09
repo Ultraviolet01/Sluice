@@ -126,14 +126,16 @@ export function nameFromURI(uri: string): string {
   }
 }
 
-/** Every identity in the registry with a name and a wallet. A failure returns none: the check is skipped, never invented. */
-export async function loadIdentities(pub: PublicClient, registry: Address = IDENTITY_REGISTRY, fromBlock: bigint = IDENTITY_FROM_BLOCK, api = EXPLORER_API): Promise<Identity[]> {
-  try {
+/**
+ * Every identity in the registry with a name and a wallet. Throws if the registry itself can't be read:
+ * the caller must treat that as "unavailable" (fail closed), never as an empty registry.
+ */
+export async function loadIdentities(pub: PublicClient, registry: Address = IDENTITY_REGISTRY, fromBlock: bigint = IDENTITY_FROM_BLOCK, api = EXPLORER_API, fetcher: typeof fetch = fetch): Promise<Identity[]> {
     // Past wallets. If the history can't be read, the moved-wallet check is skipped (and said); the rest still runs.
     let history = new Map<number, Address[]>();
     let historyRead = true;
     try {
-      history = walletHistory(await walletEvents(registry, fromBlock, api));
+      history = walletHistory(await walletEvents(registry, fromBlock, api, fetcher));
     } catch (e) {
       historyRead = false;
       console.warn(`[warn] ERC-8004 wallet history unavailable; unregistered payees go to the owner this round: ${(e as Error).message}`);
@@ -147,15 +149,20 @@ export async function loadIdentities(pub: PublicClient, registry: Address = IDEN
         pub.readContract({ address: registry, abi: IDENTITY_ABI, functionName: "walletNonce", args: [agentId] }),
       ]);
       const past = history.get(i + 1) ?? [];
-      // Every signed wallet change bumps walletNonce on chain, and each emits an event: fewer events than
-      // that means the history we were given is incomplete.
-      const historyKnown = historyRead && past.length >= Number(nonce as bigint);
+      // Completeness, counted on what can be counted exactly: registration binds the owner (one non-zero
+      // wallet event, nonce 0) and each signed move bumps walletNonce and binds a non-zero wallet. Unsets
+      // and transfers emit zero-wallet events without a nonce bump, so they are left out of the count.
+      // So the non-zero wallet events must be exactly walletNonce + 1; one missing or extra means the
+      // history we were given is wrong.
+      const historyKnown = historyRead && nonZeroCount(past) === Number(nonce as bigint) + 1;
       if (historyRead && !historyKnown) console.warn(`[warn] ERC-8004 #${i + 1}: wallet history is missing changes; unregistered payees go to the owner this round`);
       return { agentId: i + 1, name: nameFromURI(uri as string), wallet: wallet as Address, former: formerWallets(past, wallet as Address), historyKnown };
     }));
     // An identity with no wallet now is kept when it has former ones: paying its old address is what to catch.
-    return ids.filter((x) => x.name && (!/^0x0{40}$/i.test(x.wallet) || x.former.length > 0));
-  } catch {
-    return [];
-  }
+  return ids.filter((x) => x.name && (!/^0x0{40}$/i.test(x.wallet) || x.former.length > 0));
+}
+
+/** Wallet events that bound a real wallet (not an unset or a transfer's reset). */
+export function nonZeroCount(history: Address[]): number {
+  return history.filter((w) => !/^0x0{40}$/i.test(w)).length;
 }

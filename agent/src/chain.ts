@@ -189,9 +189,12 @@ export function viemChain(opts: { rpcUrl: string; privateKey: Hex; fromBlock?: b
 /**
  * Checks payment history against the vault. Every record must name a listed bill, that bill's payee
  * and amount (both fixed on chain), and a period the vault marks Paid. And for each bill, the vault's
- * Paid status of its recent periods (up to 6, enough for the spike and first-payment checks) must
- * each have a record. Returns the first problem found, or null.
+ * last three periods Paid on chain must each have a record (a payee's last three payments, which the
+ * spike check reads, are always among them). Returns the first problem found, or null.
  */
+/** Past this many periods without finding three paid ones, the history is re-read from the node instead. */
+const MAX_WALK = 120;
+
 export async function verifyPaid(
   paid: Paid[],
   bills: Bill[],
@@ -209,11 +212,21 @@ export async function verifyPaid(
     seen.add(k);
     if ((await status(p.billId, p.period)) !== PAID) return `bill ${k} is not paid on chain`;
   }
+  // For each bill, walk back from the newest due period until three periods are Paid on chain (or the
+  // bill's start): each must have a record. A payee's last three payments, across all its bills, are
+  // among those, so the spike check's window and the first-payment check are both covered exactly.
   for (const b of bills) {
     const last = b.intervalDays === 0 ? 0 : Math.floor((now - b.firstDue) / (b.intervalDays * DAY));
-    for (let p = Math.max(0, last - 5); p <= last; p++) {
-      if (b.firstDue + p * b.intervalDays * DAY > now) break;
-      if (!seen.has(`${b.id}:${p}`) && (await status(b.id, p)) === PAID) return `bill ${b.id}:${p} is paid on chain but missing`;
+    let found = 0;
+    let checked = 0;
+    for (let p = last; p >= 0 && found < 3; p--) {
+      if (b.firstDue + p * b.intervalDays * DAY > now) continue;
+      if (++checked > MAX_WALK) return `bill ${b.id}: too many unpaid periods to verify history`;
+      const k = `${b.id}:${p}`;
+      if ((await status(b.id, p)) === PAID) {
+        found++;
+        if (!seen.has(k)) return `bill ${k} is paid on chain but missing`;
+      }
     }
   }
   return null;

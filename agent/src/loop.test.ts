@@ -210,3 +210,17 @@ test("a squatted business name (two identities) goes to the owner, never paid al
   assert.ok(!calls.includes("pay 0/0"), calls.join("|"));
   assert.ok(calls.some((c) => c.startsWith("propose 0/0") && /identities claim/.test(c)), calls.join("|"));
 });
+
+test("an unreadable registry sends every payment to the owner (fail closed)", async () => {
+  const { chain, calls } = fakeChain([bill(0, OK, 80, "Northwind Hosting")], { paid: [{ billId: 9, period: 0, payee: OK, amount: u(80), ownerApproved: true }] });
+  await runVault(chain, VAULT, { dryRun: false, reviewer: reviewer(null), identities: [], registry: "unavailable" });
+  assert.ok(!calls.includes("pay 0/0"), calls.join("|"));
+  assert.ok(calls.some((c) => c.startsWith("propose 0/0") && /couldn't be read/.test(c)), calls.join("|"));
+});
+
+test("an empty but readable registry still applies the first-payment rule", async () => {
+  const { chain, calls } = fakeChain([bill(0, OK, 80, "Acme Cleaning")]);
+  await runVault(chain, VAULT, { dryRun: false, reviewer: reviewer(null), identities: [], registry: "loaded" });
+  assert.ok(!calls.includes("pay 0/0"), calls.join("|"));
+  assert.ok(calls.some((c) => c.startsWith("propose 0/0") && /first payment/.test(c)), calls.join("|"));
+});

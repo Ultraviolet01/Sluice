@@ -33,6 +33,8 @@ export interface RoundOptions {
   deadline?: number;
   /** ERC-8004 identities for Confirmation of Payee; none means the check is skipped. */
   identities?: Identity[];
+  /** Whether the ERC-8004 registry was read: "unavailable" sends every payment to the owner. Unset means the check is off. */
+  registry?: "loaded" | "unavailable";
 }
 
 const day = (t: number) => new Date(t * 1000).toISOString().slice(0, 10);
@@ -107,7 +109,10 @@ export async function runVault(chain: Chain, vault: Address, o: RoundOptions): P
     if (action.kind === "pay" && cop.status === "unregistered" && (o.identities ?? []).some((i) => i.historyKnown === false)) {
       action = { kind: "propose", reason: "needs you: the ERC-8004 wallet history couldn't be verified this round, so a move away from this address can't be ruled out" };
     }
-    if (action.kind === "pay" && cop.status === "unregistered" && history.length === 0 && (o.identities?.length ?? 0) > 0) {
+    if (action.kind === "pay" && o.registry === "unavailable") {
+      action = { kind: "propose", reason: "needs you: the ERC-8004 registry couldn't be read this round, so the payee can't be confirmed" };
+    }
+    if (action.kind === "pay" && cop.status === "unregistered" && history.length === 0 && (o.registry === "loaded" || (o.identities?.length ?? 0) > 0)) {
       action = { kind: "propose", reason: "needs you: first payment to a payee with no registered ERC-8004 identity; confirm the address with the vendor" };
     }
 

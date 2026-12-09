@@ -60,10 +60,19 @@ async function main() {
   const reviewer = makeReviewer(process.env.ANTHROPIC_API_KEY);
   // Confirmation of Payee (ERC-8004). Off on a local node, where the registry does not exist.
   const registry = (process.env.SLUICE_IDENTITY_REGISTRY || (process.env.SLUICE_LOCAL === "1" ? "" : IDENTITY_REGISTRY)) as Address | "";
-  const identities = registry
-    ? await loadIdentities(createPublicClient({ transport: http(process.env.AEVUM_RPC_URL || "https://rpc-test.qday.info", { timeout: 20_000 }) }) as never, registry)
-    : [];
-  console.log(`Confirmation of Payee: ${registry ? `${identities.length} ERC-8004 identities from ${registry}` : "off"}`);
+  // "unavailable" is not an empty registry: every payment goes to the owner that round (fail closed).
+  let registryState: "loaded" | "unavailable" | undefined;
+  let identities: Awaited<ReturnType<typeof loadIdentities>> = [];
+  if (registry) {
+    try {
+      identities = await loadIdentities(createPublicClient({ transport: http(process.env.AEVUM_RPC_URL || "https://rpc-test.qday.info", { timeout: 20_000 }) }) as never, registry);
+      registryState = "loaded";
+    } catch (e) {
+      registryState = "unavailable";
+      console.warn(`[warn] ERC-8004 registry unreadable; every payment goes to the owner this round: ${(e as Error).message}`);
+    }
+  }
+  console.log(`Confirmation of Payee: ${registry ? (registryState === "loaded" ? `${identities.length} ERC-8004 identities from ${registry}` : "registry unavailable (fail closed)") : "off"}`);
   const found = factory ? await chain.discover(factory as Address).catch((e) => {
     console.error(`[error] reading the factory: ${(e as Error).message}`);
     return [] as { vault: Address; index: number }[];
@@ -112,6 +121,7 @@ async function main() {
       await runVault(chain, vault, {
         dryRun,
         identities,
+        registry: registryState,
         reviewer,
         explain: async (x) => (await explain(anthropicKey, x)).text,
         alert: (a) => alerts.push(a),

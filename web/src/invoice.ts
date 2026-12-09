@@ -8,6 +8,8 @@ export interface Draft {
   /** The injection guard fired on this invoice: the owner must confirm, and the bill is marked. */
   flagged?: boolean;
   warning?: string;
+  /** How the invoice was checked by plain code: its PDF text, not at all (unscanned PDF), or a photo (model only). */
+  scan?: "text" | "unscanned" | "photo";
 }
 
 /** Put at the start of a bill's on-chain name when its invoice was flagged. The agent never pays such a bill alone. */

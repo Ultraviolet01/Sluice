@@ -126,14 +126,14 @@ export function steeringSentence(text: string): string {
   return "";
 }
 
-/** A PDF's own text layer, read without any model. Empty for scans (images inside a PDF) or on failure. */
-async function pdfText(base64: string): Promise<string> {
+/** A PDF's own text layer, read without any model. Empty for scans (images inside a PDF); null if it can't be read. */
+async function pdfText(base64: string): Promise<string | null> {
   try {
     const pdf = await getDocumentProxy(Uint8Array.from(Buffer.from(base64, "base64")));
     const { text } = await extractText(pdf, { mergePages: true });
     return (Array.isArray(text) ? text.join("\n") : text).slice(0, 200_000);
   } catch {
-    return "";
+    return null;
   }
 }
 
@@ -185,8 +185,13 @@ export async function handle(request: Request, client?: Anthropic): Promise<Resp
     // and its bill is marked so the agent never pays it alone.
     // For a PDF, plain code also reads the document's own text, so a hidden instruction the model
     // didn't quote is still caught. (Photos have no text layer; there the model's quote is what we have.)
-    const fromDoc = media === "application/pdf" ? steeringSentence(await pdfText(data)) : "";
-    const flagged = Boolean(fromDoc) || anySteers([clean(raw.vendor, 64), clean(raw.summary, 160), instructions]);
+    // A PDF whose text can't be read (a scan, or a file the reader chokes on) fails closed: it is flagged
+    // as unscanned, so the owner checks it by eye and the agent never pays it alone.
+    const docText = media === "application/pdf" ? await pdfText(data) : "";
+    const unscanned = media === "application/pdf" && (docText === null || docText.replace(/\s/g, "").length < 20);
+    const fromDoc = docText ? steeringSentence(docText) : "";
+    const steered = Boolean(fromDoc) || anySteers([clean(raw.vendor, 64), clean(raw.summary, 160), instructions]);
+    const flagged = steered || unscanned;
     return Response.json({
       draft: {
         vendor: clean(raw.vendor, 64),
@@ -195,7 +200,11 @@ export async function handle(request: Request, client?: Anthropic): Promise<Resp
         due: /^\d{4}-\d{2}-\d{2}$/.test(due) ? due : "",
         summary: clean(raw.summary, 160),
         flagged,
-        warning: flagged ? instructions || fromDoc || "Text in this invoice tries to instruct software" : "",
+        // "unscanned": the PDF's text couldn't be checked by plain code. "photo": images are read by the model only.
+        scan: media === "application/pdf" ? (unscanned ? "unscanned" : "text") : "photo",
+        warning: steered
+          ? instructions || fromDoc || "Text in this invoice tries to instruct software"
+          : unscanned ? "Sluice couldn't read this PDF's text to scan it for hidden instructions (a scanned or damaged file)" : "",
       },
     });
   } catch {

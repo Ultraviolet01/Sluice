@@ -44,3 +44,61 @@ test("a forged BillPaid with another payee or amount, or an unknown bill, is cau
 test("a payment the vault records but the explorer left out is caught (incomplete history)", async () => {
   assert.match((await verifyPaid([rec(0, 0)], BILLS, NOW, status))!, /paid on chain but missing/);
 });
+
+// ---- Second review (9 Dec 2026, after 9e8f2ae)
+
+import { encodeAbiParameters, encodeEventTopics, toHex } from "viem";
+import { loadIdentities, WALLET_SET } from "./payee.ts";
+
+const NEWW = "0x00000000000000000000000000000000000000cc" as Address;
+const ZERO = "0x0000000000000000000000000000000000000000" as Address;
+const URI = `data:application/json,${encodeURIComponent(JSON.stringify({ name: "Northwind Hosting Ltd" }))}`;
+
+/** A fake registry (identity #1, walletNonce `nonce`, wallet now `wallet`) and a fake explorer serving `events`. */
+function registry(nonce: bigint, wallet: Address, events: Address[]) {
+  const pub = {
+    readContract: async ({ functionName }: { functionName: string }) =>
+      ({ agentCount: 1n, tokenURI: URI, getAgentWallet: wallet, walletNonce: nonce } as Record<string, unknown>)[functionName],
+  };
+  const result = events.map((w, i) => ({
+    topics: encodeEventTopics({ abi: [WALLET_SET], eventName: "MetadataSet", args: { agentId: 1n, indexedMetadataKey: "agentWallet" } }),
+    data: encodeAbiParameters([{ type: "string" }, { type: "bytes" }], ["agentWallet", encodeAbiParameters([{ type: "address" }], [w])]),
+    blockNumber: toHex(100 + i), logIndex: "0x0",
+  }));
+  const fetcher = (async () => ({ status: 200, json: async () => ({ message: "OK", result }) })) as unknown as typeof fetch;
+  return { pub: pub as never, fetcher };
+}
+
+test("wallet history: a full history (register, move, unset, re-set) is complete", async () => {
+  const { pub, fetcher } = registry(2n, NEWW, [REAL, ATTACKER, ZERO, NEWW]);
+  const [id] = await loadIdentities(pub, REAL, 0n, "x", fetcher);
+  assert.equal(id.historyKnown, true);
+  assert.deepEqual(id.former?.map((w) => w.toLowerCase()), [REAL, ATTACKER]);
+});
+
+test("wallet history: a dropped move is caught even when the event count matches walletNonce", async () => {
+  // Registered at REAL, moved to NEWW (nonce 1). The explorer drops the move: one event, nonce one.
+  const { pub, fetcher } = registry(1n, NEWW, [REAL]);
+  assert.equal((await loadIdentities(pub, REAL, 0n, "x", fetcher))[0].historyKnown, false);
+  // Padding the count with zero-wallet (unset) events doesn't hide it either.
+  const padded = registry(2n, NEWW, [REAL, ZERO, ZERO, NEWW]);
+  assert.equal((await loadIdentities(padded.pub, REAL, 0n, "x", padded.fetcher))[0].historyKnown, false);
+  // Nor does an invented extra move.
+  const extra = registry(1n, NEWW, [REAL, ATTACKER, NEWW]);
+  assert.equal((await loadIdentities(extra.pub, REAL, 0n, "x", extra.fetcher))[0].historyKnown, false);
+});
+
+test("registry: an unreadable registry throws (the caller fails closed), it never looks empty", async () => {
+  const pub = { readContract: async () => { throw new Error("rpc down"); } } as never;
+  const fetcher = (async () => ({ status: 200, json: async () => ({ message: "OK", result: [] }) })) as unknown as typeof fetch;
+  await assert.rejects(loadIdentities(pub, REAL, 0n, "x", fetcher), /rpc down/);
+});
+
+test("payment history: an omitted payment older than six periods is caught (the spike check's window)", async () => {
+  // A daily bill paid 7, 2 and 1 days ago; the explorer drops the oldest.
+  const daily = [bill(0, REAL, 10n, NOW - 9 * DAY, 1)];
+  const paidOn = new Set(["0:2", "0:7", "0:8"]);
+  const st = async (id: number, p: number) => (paidOn.has(`${id}:${p}`) ? 2 : 0);
+  assert.equal(await verifyPaid([rec(0, 2, REAL, 10n), rec(0, 7, REAL, 10n), rec(0, 8, REAL, 10n)], daily, NOW, st), null);
+  assert.match((await verifyPaid([rec(0, 7, REAL, 10n), rec(0, 8, REAL, 10n)], daily, NOW, st))!, /bill 0:2 is paid on chain but missing/);
+});

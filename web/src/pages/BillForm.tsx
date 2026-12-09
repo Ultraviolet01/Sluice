@@ -11,7 +11,8 @@ export function BillForm({ onClose }: { onClose: () => void }) {
   const { act, busy, model } = useApp();
   const today = new Date().toISOString().slice(0, 10);
   const [f, setF] = useState({ label: "", payee: "", amount: "", due: today, repeat: "0", invoiceText: "", critical: false });
-  const [flag, setFlag] = useState<{ warning: string; checked: boolean } | null>(null);
+  const [flag, setFlag] = useState<{ warning: string; checked: boolean; unscanned?: boolean } | null>(null);
+  const [photo, setPhoto] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
   const ids = useIdentities();
@@ -22,7 +23,8 @@ export function BillForm({ onClose }: { onClose: () => void }) {
     setErr(null);
     try {
       const d = await readInvoice(file);
-      setFlag(d.flagged ? { warning: d.warning || "", checked: false } : null);
+      setFlag(d.flagged ? { warning: d.warning || "", checked: false, unscanned: d.scan === "unscanned" } : null);
+      setPhoto(d.scan === "photo");
       setF((x) => ({ ...x, label: d.vendor || x.label, payee: d.address || x.payee, amount: d.amount || x.amount, due: d.due || x.due, invoiceText: d.summary || "" }));
     } catch (e) {
       setErr(`${(e as Error).message}. You can still fill the bill in by hand.`);
@@ -90,7 +92,9 @@ export function BillForm({ onClose }: { onClose: () => void }) {
       </label>
       {flag && (
         <div className="cop cop-bad xs" role="alert" style={{ marginTop: 10 }}>
-          <p><b>This invoice tries to instruct software.</b> {flag.warning && <>It says: “{flag.warning}”. </>}Scam invoices do this to get waved through.</p>
+          {flag.unscanned
+            ? <p><b>This PDF couldn't be scanned.</b> {flag.warning}. Read it yourself for any note aimed at software or new bank details.</p>
+            : <p><b>This invoice tries to instruct software.</b> {flag.warning && <>It says: “{flag.warning}”. </>}Scam invoices do this to get waved through.</p>}
           <label className="check-row" style={{ marginTop: 6 }}>
             <input type="checkbox" checked={flag.checked} onChange={(e) => setFlag({ ...flag, checked: e.target.checked })} />
             <span>I checked this invoice and the payee address with the vendor. The bill is listed as <b>[flagged invoice]</b> and Sluice will never pay it without you.</span>
@@ -98,6 +102,7 @@ export function BillForm({ onClose }: { onClose: () => void }) {
         </div>
       )}
       {f.invoiceText && <p className="faint xs" style={{ marginTop: 8 }}>From the invoice: {f.invoiceText}. Check every field before you sign.</p>}
+      {photo && !flag && <p className="faint xs" style={{ marginTop: 4 }}>A photo is read by the model only (no text scan): check it for notes aimed at software.</p>}
       {err && <p className="xs" style={{ color: "var(--status-critical)", marginTop: 8 }}>{err}</p>}
       <div className="row-between" style={{ marginTop: 18, justifyContent: "flex-end" }}>
         <button className="btn btn-secondary" onClick={onClose}>Cancel</button>
