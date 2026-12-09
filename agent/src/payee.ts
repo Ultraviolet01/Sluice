@@ -12,6 +12,7 @@ export const IDENTITY_ABI = parseAbi([
   "function agentCount() view returns (uint256)",
   "function tokenURI(uint256 agentId) view returns (string)",
   "function getAgentWallet(uint256 agentId) view returns (address)",
+  "function walletNonce(uint256 agentId) view returns (uint256)",
 ]);
 
 /** The block the registry was deployed at: nothing earlier can hold its events. */
@@ -28,6 +29,8 @@ export interface Identity {
   wallet: Address;
   /** Wallets this identity used before and has since moved away from, from the registry's own history. */
   former?: Address[];
+  /** False when that history couldn't be read or is missing changes the registry counted: then a move can't be ruled out. */
+  historyKnown?: boolean;
 }
 
 export type Confirmation =
@@ -35,6 +38,7 @@ export type Confirmation =
   | { status: "mismatch"; identity: Identity } // the address is registered to someone else
   | { status: "impostor"; identity: Identity } // the name is registered, at another address
   | { status: "moved"; identity: Identity } // the address was this business's wallet, and it has moved away
+  | { status: "ambiguous"; identity: Identity; others: Identity[] } // more than one identity claims the bill's name
   | { status: "unregistered" };
 
 const SUFFIX = new Set(["ltd", "limited", "inc", "llc", "plc", "co", "corp", "gmbh", "sa", "the"]);
@@ -51,7 +55,13 @@ export function sameBusiness(billName: string, registered: string): boolean {
 /** Pure, so it is tested: what the registry says about this payee and this bill name. */
 export function confirmPayee(payee: string, billName: string, ids: Identity[]): Confirmation {
   const owner = ids.find((i) => i.wallet.toLowerCase() === payee.toLowerCase());
-  if (owner) return { status: sameBusiness(billName, owner.name) ? "confirmed" : "mismatch", identity: owner };
+  if (owner) {
+    if (!sameBusiness(billName, owner.name)) return { status: "mismatch", identity: owner };
+    // Registration is open, so a name is a claim, not proof. If another identity at another wallet
+    // claims the same business, the registry can't say which is real: fail closed, the owner decides.
+    const others = ids.filter((i) => i.agentId !== owner.agentId && i.wallet.toLowerCase() !== payee.toLowerCase() && sameBusiness(billName, i.name));
+    return others.length ? { status: "ambiguous", identity: owner, others } : { status: "confirmed", identity: owner };
+  }
   const left = ids.find((i) => i.former?.some((w) => w.toLowerCase() === payee.toLowerCase()));
   if (left) return { status: "moved", identity: left };
   const claimed = ids.find((i) => sameBusiness(billName, i.name));
@@ -63,6 +73,7 @@ export function describe(c: Confirmation, payee: string): string | null {
   const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
   if (c.status === "mismatch") return `the address ${short(payee)} is registered to ${c.identity.name} (ERC-8004 #${c.identity.agentId}), not the business on the bill`;
   if (c.status === "impostor") return `${c.identity.name} is registered (ERC-8004 #${c.identity.agentId}) at ${short(c.identity.wallet)}, not at ${short(payee)}`;
+  if (c.status === "ambiguous") return `${c.others.length + 1} ERC-8004 identities claim this business (${[c.identity, ...c.others].map((i) => `#${i.agentId} at ${short(i.wallet)}`).join(", ")}); the registry can't tell which is real`;
   if (c.status === "moved") return `${c.identity.name} (ERC-8004 #${c.identity.agentId}) used to be paid at ${short(payee)}, but moved its payment wallet${/^0x0{40}$/i.test(c.identity.wallet) ? " and has none registered now" : ` to ${short(c.identity.wallet)}`}`;
   return null;
 }
@@ -120,19 +131,27 @@ export async function loadIdentities(pub: PublicClient, registry: Address = IDEN
   try {
     // Past wallets. If the history can't be read, the moved-wallet check is skipped (and said); the rest still runs.
     let history = new Map<number, Address[]>();
+    let historyRead = true;
     try {
       history = walletHistory(await walletEvents(registry, fromBlock, api));
     } catch (e) {
-      console.warn(`[warn] ERC-8004 wallet history unavailable, moved-wallet check skipped: ${(e as Error).message}`);
+      historyRead = false;
+      console.warn(`[warn] ERC-8004 wallet history unavailable; unregistered payees go to the owner this round: ${(e as Error).message}`);
     }
     const n = Number(await pub.readContract({ address: registry, abi: IDENTITY_ABI, functionName: "agentCount" }));
     const ids = await Promise.all(Array.from({ length: Math.min(n, 500) }, async (_, i) => {
       const agentId = BigInt(i + 1);
-      const [uri, wallet] = await Promise.all([
+      const [uri, wallet, nonce] = await Promise.all([
         pub.readContract({ address: registry, abi: IDENTITY_ABI, functionName: "tokenURI", args: [agentId] }).catch(() => ""),
         pub.readContract({ address: registry, abi: IDENTITY_ABI, functionName: "getAgentWallet", args: [agentId] }),
+        pub.readContract({ address: registry, abi: IDENTITY_ABI, functionName: "walletNonce", args: [agentId] }),
       ]);
-      return { agentId: i + 1, name: nameFromURI(uri as string), wallet: wallet as Address, former: formerWallets(history.get(i + 1) ?? [], wallet as Address) };
+      const past = history.get(i + 1) ?? [];
+      // Every signed wallet change bumps walletNonce on chain, and each emits an event: fewer events than
+      // that means the history we were given is incomplete.
+      const historyKnown = historyRead && past.length >= Number(nonce as bigint);
+      if (historyRead && !historyKnown) console.warn(`[warn] ERC-8004 #${i + 1}: wallet history is missing changes; unregistered payees go to the owner this round`);
+      return { agentId: i + 1, name: nameFromURI(uri as string), wallet: wallet as Address, former: formerWallets(past, wallet as Address), historyKnown };
     }));
     // An identity with no wallet now is kept when it has former ones: paying its old address is what to catch.
     return ids.filter((x) => x.name && (!/^0x0{40}$/i.test(x.wallet) || x.former.length > 0));

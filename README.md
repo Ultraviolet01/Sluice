@@ -83,9 +83,9 @@ flowchart TD
   S["A listed bill falls due"] --> Q{"Vault: checkPayment"}
   Q -- "payee blocked" --> X["Refuse<br/>nothing is signed"]
   Q -- "over a cap, new payee,<br/>or below the cash buffer" --> PR["Propose to the owner"]
-  Q -- "fits the owner's line" --> N{"Payee confirmed?<br/>ERC-8004 registry"}
-  N -- "name and address disagree" --> PR
-  N -- "confirmed or not registered" --> G{"Injection guard,<br/>then Claude review"}
+  Q -- "fits the owner's line" --> N{"Payee check<br/>ERC-8004 registry"}
+  N -- "bill names a business registered elsewhere,<br/>a wallet it moved away from, a name two identities claim,<br/>or a first payment to an unregistered payee" --> PR
+  N -- "otherwise (an approved payee registered under<br/>another name is passed to the review as a note)" --> G{"Injection guard,<br/>then Claude review"}
   G -- "unusual or pressured" --> PR
   G -- "looks like fraud" --> X
   G -- "ok" --> PAY["pay(billId, period)<br/>runs alone"]
@@ -149,7 +149,7 @@ Paying the wrong address is the most expensive routine mistake a finance team ca
 
 These are the two ways a company loses treasury money: it pays an address an attacker supplied, or a key that can move the money is stolen. Sluice answers both. The agent can only pay bills the owner listed, and a payee that is registered on ERC-8004 is checked against that identity first. A stolen agent key can still only pay those same listed bills, inside its caps.
 
-> **What the owner still checks.** The vault pays exactly the payee the owner listed, so **the owner must still verify a new payee's address when listing the bill** (call the supplier on a known number). Sluice backs that up: a payee with no registered ERC-8004 identity is never paid alone the first time (the owner approves the first payment), and an address a registered business has moved away from always comes back to the owner. What no registry can stop: anyone can register a name, so a scammer's own registration proves nothing.
+> **What the owner still checks.** The vault pays exactly the payee the owner listed, so **the owner must still verify a new payee's address when listing the bill** (call the supplier on a known number). The ERC-8004 registry is open: anyone can register any name, so a match means "this address registered under this name", a claim, never proof of the business. Sluice treats it that way: a name claimed by two identities is sent to the owner, a payee with no registered identity is never paid alone the first time, and an address a registered business moved away from always comes back to the owner. What no open registry can stop is a scammer who registers a business's name first and is the only one claiming it; the owner's own check of a new payee covers that. The three vendors registered for the demo are synthetic (generated wallets, `.example` domains).
 
 How it reaches them: a free tier for one company and a few bills, then a monthly fee per company for the hosted agent and Telegram alerts. The vault stays the owner's, so they can leave at any time and keep their money and history. The first users are teams already paying contractors and software in stablecoins, reached through the wallets and accounting tools they use.
 
@@ -173,7 +173,7 @@ How it reaches them: a free tier for one company and a few bills, then a monthly
 | Guardian | Optional second key (the Telegram bot) that can only make a vault stricter: pause, block a payee, reject a proposal. Never unpause, unblock, approve, change a limit or move money |
 | Ownership | Two-step hand-over to a new wallet or a Safe: the owner offers, the new owner accepts, and the owner can cancel before then |
 | Payees | New payees need the owner; the blocklist always wins, even on owner approval |
-| Confirmation of Payee | Before paying alone, the agent checks the bill's payee against the ERC-8004 Identity Registry and its wallet history. It goes to the owner instead when: the bill names a registered business at a different address; the address used to be a registered business's wallet and that business moved away from it; or the payee has no registered identity and has never been paid (the first payment is the owner's, later ones run as usual). A registered address under another name is only a note when the owner has already approved that payee (a contractor's wallet on a "Payroll" bill). The bill form and Approvals show the result. Enforced by the agent, not the vault |
+| Confirmation of Payee | Before paying alone, the agent checks the bill's payee against the ERC-8004 Identity Registry and its wallet history. It goes to the owner instead when: the bill names a registered business at a different address; two identities claim the bill's business name (registration is open, so the registry can't say which is real); the address used to be a registered business's wallet and it moved away; the registry's wallet history can't be read or is missing changes its own counter records; or the payee has no registered identity and has never been paid. An approved payee registered under another name (a contractor's wallet on a "Payroll" bill) is not held: it goes to the Claude review as a note. A match is shown as "registered as", never as proof of the business. Enforced by the agent, not the vault |
 | Human approval | Bills outside the limits are proposed with a note and wait for `approve` or `reject` |
 | Cash buffer | No agent payment may drop the vault below `cashBuffer` |
 | Ask first | `checkPayment(agent, billId, period)` says whether a payment runs alone, needs approval or is blocked, and why |
@@ -189,7 +189,7 @@ You need Node.js 22.
 npm run verify
 ```
 
-Ends `VERIFY PASSED: contracts, agent, bot and web`: 64 contract tests (vault, factory, ERC-8004 registry, the attack suite and randomised runs), the agent's typecheck and 63 tests (including 2,000-case randomised checks), the bot's tests, the web tests, and the web build.
+Ends `VERIFY PASSED: contracts, agent, bot and web`: 64 contract tests (vault, factory, ERC-8004 registry, the attack suite and randomised runs), the agent's typecheck and 70 tests (including the review's attacks: identity squatting, forged and missing payment records, unverifiable registry history) (including 2,000-case randomised checks), the bot's tests, the web tests, and the web build.
 
 ### See the agent work, locally
 

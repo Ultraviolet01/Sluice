@@ -196,3 +196,17 @@ test("a bill marked [flagged invoice] is never paid alone, even to a confirmed p
   assert.ok(!calls.includes("pay 0/0"), calls.join("|"));
   assert.ok(calls.some((c) => c.startsWith("propose 0/0") && /flagged/.test(c)), calls.join("|"));
 });
+
+test("if the registry's wallet history couldn't be verified, an unregistered payee goes to the owner even if paid before", async () => {
+  const { chain, calls } = fakeChain([bill(0, OK, 80, "Acme Cleaning")], { paid: [{ billId: 9, period: 0, payee: OK, amount: u(80), ownerApproved: true }] });
+  await runVault(chain, VAULT, { dryRun: false, reviewer: reviewer(null), identities: [{ ...REG[0], historyKnown: false }] });
+  assert.ok(!calls.includes("pay 0/0"), calls.join("|"));
+  assert.ok(calls.some((c) => c.startsWith("propose 0/0") && /couldn't be verified/.test(c)), calls.join("|"));
+});
+
+test("a squatted business name (two identities) goes to the owner, never paid alone", async () => {
+  const { chain, calls } = fakeChain([bill(0, OK, 80, "Northwind Hosting")]);
+  await runVault(chain, VAULT, { dryRun: false, reviewer: reviewer({ verdict: "ok", reason: "x", by: "claude" }), identities: [{ agentId: 9, name: "Northwind Hosting", wallet: OK }, REG[0]] });
+  assert.ok(!calls.includes("pay 0/0"), calls.join("|"));
+  assert.ok(calls.some((c) => c.startsWith("propose 0/0") && /identities claim/.test(c)), calls.join("|"));
+});

@@ -98,10 +98,15 @@ export async function runVault(chain: Chain, vault: Address, o: RoundOptions): P
     // payee the owner already approved (the vault checks), so the owner vouched for that address;
     // the review is told instead.
     const cop = confirmPayee(bill.payee, bill.label, o.identities ?? []);
-    if (action.kind === "pay" && (cop.status === "impostor" || cop.status === "moved")) action = { kind: "propose", reason: `needs you: payee not confirmed: ${describe(cop, bill.payee)}` };
+    if (action.kind === "pay" && (cop.status === "impostor" || cop.status === "moved" || cop.status === "ambiguous")) action = { kind: "propose", reason: `needs you: payee not confirmed: ${describe(cop, bill.payee)}` };
     // A payee with no registered identity is never paid alone the first time: the owner confirms the
     // address once (by approving this payment), and later payments to it run as usual.
     // Only when the registry was read: without it, nothing is known either way.
+    // If the registry's wallet history couldn't be verified, a payee that isn't registered now may be a
+    // wallet a business moved away from: it can't be ruled out, so it goes to the owner (fail closed).
+    if (action.kind === "pay" && cop.status === "unregistered" && (o.identities ?? []).some((i) => i.historyKnown === false)) {
+      action = { kind: "propose", reason: "needs you: the ERC-8004 wallet history couldn't be verified this round, so a move away from this address can't be ruled out" };
+    }
     if (action.kind === "pay" && cop.status === "unregistered" && history.length === 0 && (o.identities?.length ?? 0) > 0) {
       action = { kind: "propose", reason: "needs you: first payment to a payee with no registered ERC-8004 identity; confirm the address with the vendor" };
     }
@@ -120,7 +125,7 @@ export async function runVault(chain: Chain, vault: Address, o: RoundOptions): P
         due: day(due),
         history: history.map(m),
         knownPayees: knownPayees.filter((k) => !k.endsWith(`(${bill.payee})`)),
-        payeeRegistry: cop.status === "confirmed" ? `confirmed: registered to ${cop.identity.name}`
+        payeeRegistry: cop.status === "confirmed" ? `self-registered on ERC-8004 as ${cop.identity.name} (a claim, not proof of the business)`
           : cop.status === "mismatch" ? `address registered to ${cop.identity.name}; the owner approved this payee`
           : history.length > 0 ? "not registered; the owner approved an earlier payment to this address" : "not registered",
       });

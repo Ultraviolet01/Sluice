@@ -58,12 +58,16 @@ export const DEPLOY_BLOCK = 3911562n;
 const SPAN = 1000n;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export async function logsFrom<T = any>(pub: PublicClient, args: Record<string, unknown>, fromBlock: bigint, parallel = 6): Promise<T[]> {
+export async function logsFrom<T = any>(pub: PublicClient, args: Record<string, unknown>, fromBlock: bigint, parallel = 6, opts: { rpcOnly?: boolean } = {}): Promise<T[]> {
   // The explorer first (about a second); the RPC scan, which grows with the chain, only if it fails.
-  try {
-    return await fromExplorer<T>(args, fromBlock, pub.chain?.id);
-  } catch (e) {
-    console.warn(`[warn] explorer logs unavailable, reading the RPC instead: ${(e as Error).message}`);
+  // The explorer is a third party: callers that act on these logs check them against the chain
+  // (see verifyPaid in chain.ts) and ask again with rpcOnly when they don't hold up.
+  if (!opts.rpcOnly) {
+    try {
+      return await fromExplorer<T>(args, fromBlock, pub.chain?.id);
+    } catch (e) {
+      console.warn(`[warn] explorer logs unavailable, reading the RPC instead: ${(e as Error).message}`);
+    }
   }
   const latest = await pub.getBlockNumber();
   const ranges: [bigint, bigint][] = [];

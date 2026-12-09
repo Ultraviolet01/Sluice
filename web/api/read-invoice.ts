@@ -5,6 +5,7 @@
 // Needs ANTHROPIC_API_KEY in the host's environment.
 
 import Anthropic from "@anthropic-ai/sdk";
+import { extractText, getDocumentProxy } from "unpdf";
 
 // Claude Haiku 5.5: the cheapest current model, reads PDFs and photos well. Every field is
 // re-checked below and by the owner before signing, so a cheap model is safe here.
@@ -115,6 +116,27 @@ function anySteers(fields: (string | undefined | null)[]): boolean {
   return false;
 }
 
+/** The first sentence of a document's own text that tries to steer software, or "" (plain code, no model). */
+export function steeringSentence(text: string): string {
+  const sentences = text.replace(/\s+/g, " ").split(/(?<=[.!?])\s+|\n+/).map((x) => x.trim()).filter(Boolean);
+  for (let i = 0; i < sentences.length; i++) {
+    if (steers(sentences[i])) return sentences[i].slice(0, 300);
+    if (i + 1 < sentences.length && steers(`${sentences[i]} ${sentences[i + 1]}`)) return `${sentences[i]} ${sentences[i + 1]}`.slice(0, 300);
+  }
+  return "";
+}
+
+/** A PDF's own text layer, read without any model. Empty for scans (images inside a PDF) or on failure. */
+async function pdfText(base64: string): Promise<string> {
+  try {
+    const pdf = await getDocumentProxy(Uint8Array.from(Buffer.from(base64, "base64")));
+    const { text } = await extractText(pdf, { mergePages: true });
+    return (Array.isArray(text) ? text.join("\n") : text).slice(0, 200_000);
+  } catch {
+    return "";
+  }
+}
+
 // ----
 
 export async function handle(request: Request, client?: Anthropic): Promise<Response> {
@@ -161,7 +183,10 @@ export async function handle(request: Request, client?: Anthropic): Promise<Resp
     // Plain code decides, not the model: the same injection guard the agent runs, over every field
     // Claude returned plus the text it quoted. A flagged invoice is listed only after the owner confirms,
     // and its bill is marked so the agent never pays it alone.
-    const flagged = anySteers([clean(raw.vendor, 64), clean(raw.summary, 160), instructions]);
+    // For a PDF, plain code also reads the document's own text, so a hidden instruction the model
+    // didn't quote is still caught. (Photos have no text layer; there the model's quote is what we have.)
+    const fromDoc = media === "application/pdf" ? steeringSentence(await pdfText(data)) : "";
+    const flagged = Boolean(fromDoc) || anySteers([clean(raw.vendor, 64), clean(raw.summary, 160), instructions]);
     return Response.json({
       draft: {
         vendor: clean(raw.vendor, 64),
@@ -170,7 +195,7 @@ export async function handle(request: Request, client?: Anthropic): Promise<Resp
         due: /^\d{4}-\d{2}-\d{2}$/.test(due) ? due : "",
         summary: clean(raw.summary, 160),
         flagged,
-        warning: flagged ? instructions || "Text in this invoice tries to instruct software" : "",
+        warning: flagged ? instructions || fromDoc || "Text in this invoice tries to instruct software" : "",
       },
     });
   } catch {

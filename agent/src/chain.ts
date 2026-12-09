@@ -4,7 +4,7 @@
 import { createPublicClient, createWalletClient, defineChain, http, parseAbi, parseAbiItem, type Address, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { DEPLOY_BLOCK, logsFrom } from "./logs.ts";
-import { Band, Reason, type Bill } from "./brain.ts";
+import { Band, DAY, Reason, type Bill } from "./brain.ts";
 
 export const aevumTestnet = defineChain({
   id: 44005,
@@ -141,15 +141,26 @@ export function viemChain(opts: { rpcUrl: string; privateKey: Hex; fromBlock?: b
         const b = await read<{ payee: Address; amount: bigint; firstDue: bigint; intervalDays: number; active: boolean; critical: boolean; label: string }>(vault, "getBill", [BigInt(i)]);
         bills.push({ id: i, payee: b.payee, amount: b.amount, firstDue: Number(b.firstDue), intervalDays: Number(b.intervalDays), active: b.active, critical: b.critical, label: b.label });
       }
+      const from = opts.fromBlock ?? (opts.chain && opts.chain.id !== 44005 ? 0n : DEPLOY_BLOCK);
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const logs = await logsFrom<any>(pub as any, { address: vault, event: BILL_PAID }, opts.fromBlock ?? (opts.chain && opts.chain.id !== 44005 ? 0n : DEPLOY_BLOCK));
-      const paid: Paid[] = logs.map((l) => ({
+      const toPaid = (logs: any[]): Paid[] => logs.map((l) => ({
         billId: Number(l.args.billId),
         period: Number(l.args.period),
         payee: l.args.payee!,
         amount: l.args.amount!,
         ownerApproved: Boolean(l.args.ownerApproved),
       }));
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      let paid = toPaid(await logsFrom<any>(pub as any, { address: vault, event: BILL_PAID }, from));
+      // History decides the first-payment rule and spike checks, so it must match the chain. Checked
+      // against the vault itself; if it doesn't hold up, read it again from the RPC node.
+      const now = Number((await pub.getBlock()).timestamp);
+      const problem = await verifyPaid(paid, bills, now, async (id, p) => (await read<readonly [number, Address, bigint, number, string]>(vault, "settlements", [BigInt(id), p]))[0]);
+      if (problem) {
+        console.warn(`[warn] payment history from the explorer failed the on-chain check (${problem}); reading it from the RPC`);
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        paid = toPaid(await logsFrom<any>(pub as any, { address: vault, event: BILL_PAID }, from, 6, { rpcOnly: true }));
+      }
       return {
         vault,
         paused,
@@ -173,4 +184,37 @@ export function viemChain(opts: { rpcUrl: string; privateKey: Hex; fromBlock?: b
     pay: (vault, billId, period) => send(vault, "pay", [BigInt(billId), period]),
     propose: (vault, billId, period, note) => send(vault, "propose", [BigInt(billId), period, note]),
   };
+}
+
+/**
+ * Checks payment history against the vault. Every record must name a listed bill, that bill's payee
+ * and amount (both fixed on chain), and a period the vault marks Paid. And for each bill, the vault's
+ * Paid status of its recent periods (up to 6, enough for the spike and first-payment checks) must
+ * each have a record. Returns the first problem found, or null.
+ */
+export async function verifyPaid(
+  paid: Paid[],
+  bills: Bill[],
+  now: number,
+  status: (billId: number, period: number) => Promise<number>,
+): Promise<string | null> {
+  const PAID = 2;
+  const seen = new Set<string>();
+  for (const p of paid) {
+    const b = bills[p.billId];
+    if (!b) return `record for unknown bill ${p.billId}`;
+    if (b.payee.toLowerCase() !== p.payee.toLowerCase() || b.amount !== p.amount) return `record for bill ${p.billId} with another payee or amount`;
+    const k = `${p.billId}:${p.period}`;
+    if (seen.has(k)) return `duplicate record for bill ${k}`;
+    seen.add(k);
+    if ((await status(p.billId, p.period)) !== PAID) return `bill ${k} is not paid on chain`;
+  }
+  for (const b of bills) {
+    const last = b.intervalDays === 0 ? 0 : Math.floor((now - b.firstDue) / (b.intervalDays * DAY));
+    for (let p = Math.max(0, last - 5); p <= last; p++) {
+      if (b.firstDue + p * b.intervalDays * DAY > now) break;
+      if (!seen.has(`${b.id}:${p}`) && (await status(b.id, p)) === PAID) return `bill ${b.id}:${p} is paid on chain but missing`;
+    }
+  }
+  return null;
 }

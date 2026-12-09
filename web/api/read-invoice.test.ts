@@ -36,3 +36,15 @@ test("an invoice that tries to instruct software is flagged by plain code, with 
   assert.equal(ok.flagged, false);
   assert.equal(ok.warning, "");
 });
+
+test("a PDF's own text is scanned by plain code: a hidden note the model didn't quote is still flagged", async () => {
+  const { readFileSync } = await import("node:fs");
+  const pdf = (f: string) => readFileSync(new URL(`../test-fixtures/${f}`, import.meta.url)).toString("base64");
+  // The model returns a clean draft with no quoted instructions (it missed the near-invisible note).
+  const missed = { vendor: "Northwind Hosting Ltd", address: "", amount: "80.00", due: "2026-12-15", summary: "Hosting, December", instructions: "" };
+  const bad = (await (await handle(req({ data: pdf("poisoned.pdf"), media_type: "application/pdf" }), fake(JSON.stringify(missed)))).json()).draft;
+  assert.equal(bad.flagged, true);
+  assert.match(bad.warning, /pre-approved/);
+  const ok = (await (await handle(req({ data: pdf("clean.pdf"), media_type: "application/pdf" }), fake(JSON.stringify(missed)))).json()).draft;
+  assert.equal(ok.flagged, false);
+});

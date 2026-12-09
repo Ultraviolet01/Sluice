@@ -37,6 +37,7 @@ export type Confirmation =
   | { status: "mismatch"; identity: Identity } // the address is registered to someone else
   | { status: "impostor"; identity: Identity } // the name is registered, at another address
   | { status: "moved"; identity: Identity } // the address was this business's wallet, and it has moved away
+  | { status: "ambiguous"; identity: Identity; others: Identity[] } // more than one identity claims the bill's name
   | { status: "unregistered" };
 
 const SUFFIX = new Set(["ltd", "limited", "inc", "llc", "plc", "co", "corp", "gmbh", "sa", "the"]);
@@ -53,7 +54,13 @@ export function sameBusiness(billName: string, registered: string): boolean {
 /** Pure, so it is tested: what the registry says about this payee and this bill name. */
 export function confirmPayee(payee: string, billName: string, ids: Identity[]): Confirmation {
   const owner = ids.find((i) => i.wallet.toLowerCase() === payee.toLowerCase());
-  if (owner) return { status: sameBusiness(billName, owner.name) ? "confirmed" : "mismatch", identity: owner };
+  if (owner) {
+    if (!sameBusiness(billName, owner.name)) return { status: "mismatch", identity: owner };
+    // Registration is open, so a name is a claim, not proof. If another identity at another wallet
+    // claims the same business, the registry can't say which is real: fail closed, the owner decides.
+    const others = ids.filter((i) => i.agentId !== owner.agentId && i.wallet.toLowerCase() !== payee.toLowerCase() && sameBusiness(billName, i.name));
+    return others.length ? { status: "ambiguous", identity: owner, others } : { status: "confirmed", identity: owner };
+  }
   const left = ids.find((i) => i.former?.some((w) => w.toLowerCase() === payee.toLowerCase()));
   if (left) return { status: "moved", identity: left };
   const claimed = ids.find((i) => sameBusiness(billName, i.name));
@@ -65,6 +72,7 @@ export function describe(c: Confirmation, payee: string): string | null {
   const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
   if (c.status === "mismatch") return `the address ${short(payee)} is registered to ${c.identity.name} (ERC-8004 #${c.identity.agentId}), not the business on the bill`;
   if (c.status === "impostor") return `${c.identity.name} is registered (ERC-8004 #${c.identity.agentId}) at ${short(c.identity.wallet)}, not at ${short(payee)}`;
+  if (c.status === "ambiguous") return `${c.others.length + 1} ERC-8004 identities claim this business (${[c.identity, ...c.others].map((i) => `#${i.agentId} at ${short(i.wallet)}`).join(", ")}); the registry can't tell which is real`;
   if (c.status === "moved") return `${c.identity.name} (ERC-8004 #${c.identity.agentId}) used to be paid at ${short(payee)}, but moved its payment wallet${/^0x0{40}$/i.test(c.identity.wallet) ? " and has none registered now" : ` to ${short(c.identity.wallet)}`}`;
   return null;
 }
@@ -158,7 +166,8 @@ export function useIdentities(): Identity[] | null {
 
 /** A short line for the screens: tone and text. */
 export function copLine(c: Confirmation, payee: string, approved = false): { ok: boolean | null; text: string } {
-  if (c.status === "confirmed") return { ok: true, text: `Payee confirmed: ${c.identity.name} (ERC-8004 #${c.identity.agentId})` };
+  // A match means this address registered under this name. Registration is open, so it's a claim: say so.
+  if (c.status === "confirmed") return { ok: true, text: `Registered on ERC-8004 as ${c.identity.name} (#${c.identity.agentId}). Self-registered: still check a new payee with the vendor` };
   // You approved this address yourself: the registry's different name is a note, not a warning.
   if (c.status === "mismatch" && approved) return { ok: true, text: `Approved payee, registered as ${c.identity.name} (ERC-8004 #${c.identity.agentId})` };
   if (c.status === "unregistered") return { ok: null, text: "Payee not in the ERC-8004 registry: check the address with the vendor. Sluice won't pay it alone until you approve the first payment" };
