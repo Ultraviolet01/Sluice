@@ -17,3 +17,9 @@ test("a draft with no address is flagged for the owner, named after the file", (
   assert.match(row.raw, /^invoice-17/);
   assert.equal(row.error, "payee is not a 0x address");
 });
+
+test("a flagged invoice imports with the [flagged invoice] mark the agent looks for", () => {
+  const line = draftToLine({ vendor: "Northwind Hosting", address: A, amount: "80.00", due: "2026-12-01", summary: "", flagged: true }, "file");
+  const [row] = parseBills(line);
+  assert.equal(row.bill?.label, "[flagged invoice] Northwind Hosting");
+});

@@ -161,3 +161,38 @@ test("an approved payee registered under another name is paid, not held", async 
   await runVault(chain, VAULT, { dryRun: false, reviewer: reviewer(null), identities: [{ agentId: 4, name: "Ada Okafor", wallet: OK }] });
   assert.ok(calls.includes("pay 0/0"), calls.join("|"));
 });
+
+const REG = [{ agentId: 1, name: "Northwind Hosting Ltd", wallet: "0x00000000000000000000000000000000000000aa" as Address }];
+
+test("an unregistered payee is never paid alone the first time", async () => {
+  const { chain, calls } = fakeChain([bill(0, OK, 80, "Acme Cleaning")]);
+  await runVault(chain, VAULT, { dryRun: false, reviewer: reviewer(null), identities: REG });
+  assert.ok(!calls.includes("pay 0/0"), calls.join("|"));
+  assert.ok(calls.some((c) => c.startsWith("propose 0/0") && /first payment/.test(c)), calls.join("|"));
+});
+
+test("an unregistered payee the owner paid before is paid as usual", async () => {
+  const { chain, calls } = fakeChain([bill(0, OK, 80, "Acme Cleaning")], { paid: [{ billId: 9, period: 0, payee: OK, amount: u(80), ownerApproved: true }] });
+  await runVault(chain, VAULT, { dryRun: false, reviewer: reviewer(null), identities: REG });
+  assert.ok(calls.includes("pay 0/0"), calls.join("|"));
+});
+
+test("without the registry, the first-payment rule does not invent a warning", async () => {
+  const { chain, calls } = fakeChain([bill(0, OK, 80, "Acme Cleaning")]);
+  await runVault(chain, VAULT, { dryRun: false, reviewer: reviewer(null), identities: [] });
+  assert.ok(calls.includes("pay 0/0"), calls.join("|"));
+});
+
+test("a payee whose registered business moved its wallet away goes to the owner, even paid before", async () => {
+  const { chain, calls } = fakeChain([bill(0, OK, 80, "Hosting invoice")], { paid: [{ billId: 9, period: 0, payee: OK, amount: u(80), ownerApproved: false }] });
+  await runVault(chain, VAULT, { dryRun: false, reviewer: reviewer(null), identities: [{ ...REG[0], former: [OK] }] });
+  assert.ok(!calls.includes("pay 0/0"), calls.join("|"));
+  assert.ok(calls.some((c) => c.startsWith("propose 0/0") && /moved its payment wallet/.test(c)), calls.join("|"));
+});
+
+test("a bill marked [flagged invoice] is never paid alone, even to a confirmed payee", async () => {
+  const { chain, calls } = fakeChain([bill(0, OK, 80, "[flagged invoice] Northwind Hosting")]);
+  await runVault(chain, VAULT, { dryRun: false, reviewer: reviewer({ verdict: "ok", reason: "x", by: "claude" }), identities: [{ agentId: 1, name: "Northwind Hosting Ltd", wallet: OK }] });
+  assert.ok(!calls.includes("pay 0/0"), calls.join("|"));
+  assert.ok(calls.some((c) => c.startsWith("propose 0/0") && /flagged/.test(c)), calls.join("|"));
+});

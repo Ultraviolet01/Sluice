@@ -3,7 +3,7 @@ import { isAddress, type Address } from "viem";
 import { Modal } from "../components.tsx";
 import { toUnits, type Model } from "../model.ts";
 import { useApp } from "../state.tsx";
-import { readInvoice } from "../invoice.ts";
+import { flagLabel, readInvoice } from "../invoice.ts";
 import { confirmPayee, copLine, useIdentities } from "../payee.ts";
 
 /** Lists a bill on the vault (addBill), optionally drafted from an invoice by Claude. */
@@ -11,6 +11,7 @@ export function BillForm({ onClose }: { onClose: () => void }) {
   const { act, busy, model } = useApp();
   const today = new Date().toISOString().slice(0, 10);
   const [f, setF] = useState({ label: "", payee: "", amount: "", due: today, repeat: "0", invoiceText: "", critical: false });
+  const [flag, setFlag] = useState<{ warning: string; checked: boolean } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
   const ids = useIdentities();
@@ -21,6 +22,7 @@ export function BillForm({ onClose }: { onClose: () => void }) {
     setErr(null);
     try {
       const d = await readInvoice(file);
+      setFlag(d.flagged ? { warning: d.warning || "", checked: false } : null);
       setF((x) => ({ ...x, label: d.vendor || x.label, payee: d.address || x.payee, amount: d.amount || x.amount, due: d.due || x.due, invoiceText: d.summary || "" }));
     } catch (e) {
       setErr(`${(e as Error).message}. You can still fill the bill in by hand.`);
@@ -33,12 +35,13 @@ export function BillForm({ onClose }: { onClose: () => void }) {
     setErr(null);
     try {
       if (!f.label.trim()) throw new Error("Give the bill a name");
+      if (flag && !flag.checked) throw new Error("This invoice was flagged. Confirm you checked it with the vendor first");
       if (!isAddress(f.payee)) throw new Error("Payee must be a 0x address");
       const amount = toUnits(f.amount);
       if (amount <= 0n) throw new Error("Amount must be above zero");
       const due = BigInt(Math.floor(new Date(`${f.due}T09:00:00Z`).getTime() / 1000));
       const interval = Number(f.repeat);
-      const label = f.label.trim().slice(0, 64);
+      const label = flag ? flagLabel(f.label.trim()) : f.label.trim().slice(0, 64);
       const ok = await act(`Listed ${label}`, { fn: "addBill", args: [f.payee as Address, amount, due, interval, f.critical, label] }, (m: Model) => ({
         ...m,
         bills: [...m.bills, { id: m.bills.length, payee: f.payee as Address, amount, firstDue: Number(due), intervalDays: interval, active: true, critical: f.critical, label }],
@@ -85,6 +88,15 @@ export function BillForm({ onClose }: { onClose: () => void }) {
         <input type="checkbox" checked={f.critical} onChange={(e) => setF({ ...f, critical: e.target.checked })} />
         <span><b>Critical</b>: handled first and never held back: if it would break the cash buffer, it comes to you at once (payroll, rent)</span>
       </label>
+      {flag && (
+        <div className="cop cop-bad xs" role="alert" style={{ marginTop: 10 }}>
+          <p><b>This invoice tries to instruct software.</b> {flag.warning && <>It says: “{flag.warning}”. </>}Scam invoices do this to get waved through.</p>
+          <label className="check-row" style={{ marginTop: 6 }}>
+            <input type="checkbox" checked={flag.checked} onChange={(e) => setFlag({ ...flag, checked: e.target.checked })} />
+            <span>I checked this invoice and the payee address with the vendor. The bill is listed as <b>[flagged invoice]</b> and Sluice will never pay it without you.</span>
+          </label>
+        </div>
+      )}
       {f.invoiceText && <p className="faint xs" style={{ marginTop: 8 }}>From the invoice: {f.invoiceText}. Check every field before you sign.</p>}
       {err && <p className="xs" style={{ color: "var(--status-critical)", marginTop: 8 }}>{err}</p>}
       <div className="row-between" style={{ marginTop: 18, justifyContent: "flex-end" }}>

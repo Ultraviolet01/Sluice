@@ -5,7 +5,7 @@
 
 import { useEffect, useState } from "react";
 import { publicClient } from "./chain.ts";
-import { parseAbi, type Address, type PublicClient } from "viem";
+import { parseAbi, parseAbiItem, decodeAbiParameters, decodeEventLog, type Address, type Hex, type PublicClient } from "viem";
 
 /** Sluice's ERC-8004 Identity Registry on QDay Aevum Testnet (chain 44005 has no canonical one). */
 export const IDENTITY_REGISTRY: Address = "0x6835B4258025A5c1723Cd236cBa5a37FFa789b2D";
@@ -16,16 +16,27 @@ export const IDENTITY_ABI = parseAbi([
   "function getAgentWallet(uint256 agentId) view returns (address)",
 ]);
 
+/** The block the registry was deployed at: nothing earlier can hold its events. */
+export const IDENTITY_FROM_BLOCK = 3948560n;
+
+/** The QDay explorer's Etherscan-style API: the registry's whole history in one call, instead of ~1,000 RPC calls. */
+export const EXPLORER_API = "https://explorer-test.qday.info/api";
+
+export const WALLET_SET = parseAbiItem("event MetadataSet(uint256 indexed agentId, string indexed indexedMetadataKey, string metadataKey, bytes metadataValue)");
+
 export interface Identity {
   agentId: number;
   name: string;
   wallet: Address;
+  /** Wallets this identity used before and has since moved away from, from the registry's own history. */
+  former?: Address[];
 }
 
 export type Confirmation =
   | { status: "confirmed"; identity: Identity }
   | { status: "mismatch"; identity: Identity } // the address is registered to someone else
   | { status: "impostor"; identity: Identity } // the name is registered, at another address
+  | { status: "moved"; identity: Identity } // the address was this business's wallet, and it has moved away
   | { status: "unregistered" };
 
 const SUFFIX = new Set(["ltd", "limited", "inc", "llc", "plc", "co", "corp", "gmbh", "sa", "the"]);
@@ -43,6 +54,8 @@ export function sameBusiness(billName: string, registered: string): boolean {
 export function confirmPayee(payee: string, billName: string, ids: Identity[]): Confirmation {
   const owner = ids.find((i) => i.wallet.toLowerCase() === payee.toLowerCase());
   if (owner) return { status: sameBusiness(billName, owner.name) ? "confirmed" : "mismatch", identity: owner };
+  const left = ids.find((i) => i.former?.some((w) => w.toLowerCase() === payee.toLowerCase()));
+  if (left) return { status: "moved", identity: left };
   const claimed = ids.find((i) => sameBusiness(billName, i.name));
   return claimed ? { status: "impostor", identity: claimed } : { status: "unregistered" };
 }
@@ -52,7 +65,43 @@ export function describe(c: Confirmation, payee: string): string | null {
   const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
   if (c.status === "mismatch") return `the address ${short(payee)} is registered to ${c.identity.name} (ERC-8004 #${c.identity.agentId}), not the business on the bill`;
   if (c.status === "impostor") return `${c.identity.name} is registered (ERC-8004 #${c.identity.agentId}) at ${short(c.identity.wallet)}, not at ${short(payee)}`;
+  if (c.status === "moved") return `${c.identity.name} (ERC-8004 #${c.identity.agentId}) used to be paid at ${short(payee)}, but moved its payment wallet${/^0x0{40}$/i.test(c.identity.wallet) ? " and has none registered now" : ` to ${short(c.identity.wallet)}`}`;
   return null;
+}
+
+/** Pure, so it is tested: each identity's wallets in order, from its MetadataSet("agentWallet") events. */
+export function walletHistory(events: { agentId: number; wallet: Address }[]): Map<number, Address[]> {
+  const out = new Map<number, Address[]>();
+  for (const e of events) out.set(e.agentId, [...(out.get(e.agentId) ?? []), e.wallet]);
+  return out;
+}
+
+/** Wallets an identity had and no longer has. The current one and the zero address are left out. */
+export function formerWallets(history: Address[], current: Address): Address[] {
+  const seen = new Set<string>();
+  return history.filter((w) => {
+    const k = w.toLowerCase();
+    if (/^0x0{40}$/.test(k) || k === current.toLowerCase() || seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}
+
+/** Each wallet change in the registry, oldest first, read from the explorer. Throws if the explorer can't answer. */
+export async function walletEvents(registry: Address, fromBlock: bigint, api = EXPLORER_API, fetcher: typeof fetch = fetch): Promise<{ agentId: number; wallet: Address }[]> {
+  const topic0 = "0x2c149ed548c6d2993cd73efe187df6eccabe4538091b33adbd25fafdb8a1468b"; // MetadataSet(uint256,string,string,bytes)
+  const url = `${api}?module=logs&action=getLogs&fromBlock=${fromBlock}&toBlock=latest&address=${registry}&topic0=${topic0}`;
+  const res = await fetcher(url, { signal: AbortSignal.timeout(15_000) });
+  const body = (await res.json()) as { message?: string; result?: { topics: Hex[]; data: Hex; blockNumber: Hex; logIndex: Hex }[] };
+  if (!Array.isArray(body.result)) throw new Error(`explorer: ${body.message ?? res.status}`);
+  return body.result
+    .map((l) => ({ l, at: BigInt(l.blockNumber) * 100_000n + BigInt(l.logIndex === "0x" ? 0 : l.logIndex) }))
+    .sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))
+    .flatMap(({ l }) => {
+      const e = decodeEventLog({ abi: [WALLET_SET], topics: l.topics as [Hex, ...Hex[]], data: l.data });
+      if (e.args.metadataKey !== "agentWallet") return [];
+      return [{ agentId: Number(e.args.agentId), wallet: decodeAbiParameters([{ type: "address" }], e.args.metadataValue)[0] }];
+    });
 }
 
 /** The name in a registration file: a data: URI read here, anything else is skipped. */
@@ -69,8 +118,15 @@ export function nameFromURI(uri: string): string {
 }
 
 /** Every identity in the registry with a name and a wallet. A failure returns none: the check is skipped, never invented. */
-export async function loadIdentities(pub: PublicClient, registry: Address = IDENTITY_REGISTRY): Promise<Identity[]> {
+export async function loadIdentities(pub: PublicClient, registry: Address = IDENTITY_REGISTRY, fromBlock: bigint = IDENTITY_FROM_BLOCK, api = EXPLORER_API): Promise<Identity[]> {
   try {
+    // Past wallets. If the history can't be read, the moved-wallet check is skipped (and said); the rest still runs.
+    let history = new Map<number, Address[]>();
+    try {
+      history = walletHistory(await walletEvents(registry, fromBlock, api));
+    } catch (e) {
+      console.warn(`[warn] ERC-8004 wallet history unavailable, moved-wallet check skipped: ${(e as Error).message}`);
+    }
     const n = Number(await pub.readContract({ address: registry, abi: IDENTITY_ABI, functionName: "agentCount" }));
     const ids = await Promise.all(Array.from({ length: Math.min(n, 500) }, async (_, i) => {
       const agentId = BigInt(i + 1);
@@ -78,9 +134,10 @@ export async function loadIdentities(pub: PublicClient, registry: Address = IDEN
         pub.readContract({ address: registry, abi: IDENTITY_ABI, functionName: "tokenURI", args: [agentId] }).catch(() => ""),
         pub.readContract({ address: registry, abi: IDENTITY_ABI, functionName: "getAgentWallet", args: [agentId] }),
       ]);
-      return { agentId: i + 1, name: nameFromURI(uri as string), wallet: wallet as Address };
+      return { agentId: i + 1, name: nameFromURI(uri as string), wallet: wallet as Address, former: formerWallets(history.get(i + 1) ?? [], wallet as Address) };
     }));
-    return ids.filter((x) => x.name && !/^0x0{40}$/i.test(x.wallet));
+    // An identity with no wallet now is kept when it has former ones: paying its old address is what to catch.
+    return ids.filter((x) => x.name && (!/^0x0{40}$/i.test(x.wallet) || x.former.length > 0));
   } catch {
     return [];
   }
@@ -104,6 +161,6 @@ export function copLine(c: Confirmation, payee: string, approved = false): { ok:
   if (c.status === "confirmed") return { ok: true, text: `Payee confirmed: ${c.identity.name} (ERC-8004 #${c.identity.agentId})` };
   // You approved this address yourself: the registry's different name is a note, not a warning.
   if (c.status === "mismatch" && approved) return { ok: true, text: `Approved payee, registered as ${c.identity.name} (ERC-8004 #${c.identity.agentId})` };
-  if (c.status === "unregistered") return { ok: null, text: "Payee not in the ERC-8004 registry: check the address with the vendor" };
+  if (c.status === "unregistered") return { ok: null, text: "Payee not in the ERC-8004 registry: check the address with the vendor. Sluice won't pay it alone until you approve the first payment" };
   return { ok: false, text: `Not confirmed: ${describe(c, payee)}` };
 }

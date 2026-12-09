@@ -98,7 +98,18 @@ export async function runVault(chain: Chain, vault: Address, o: RoundOptions): P
     // payee the owner already approved (the vault checks), so the owner vouched for that address;
     // the review is told instead.
     const cop = confirmPayee(bill.payee, bill.label, o.identities ?? []);
-    if (action.kind === "pay" && cop.status === "impostor") action = { kind: "propose", reason: `needs you: payee not confirmed: ${describe(cop, bill.payee)}` };
+    if (action.kind === "pay" && (cop.status === "impostor" || cop.status === "moved")) action = { kind: "propose", reason: `needs you: payee not confirmed: ${describe(cop, bill.payee)}` };
+    // A payee with no registered identity is never paid alone the first time: the owner confirms the
+    // address once (by approving this payment), and later payments to it run as usual.
+    // Only when the registry was read: without it, nothing is known either way.
+    if (action.kind === "pay" && cop.status === "unregistered" && history.length === 0 && (o.identities?.length ?? 0) > 0) {
+      action = { kind: "propose", reason: "needs you: first payment to a payee with no registered ERC-8004 identity; confirm the address with the vendor" };
+    }
+
+    // The dashboard marks a bill whose invoice tried to instruct software. Such a bill is never paid alone.
+    if (action.kind === "pay" && /^\s*\[flagged invoice\]/i.test(bill.label)) {
+      action = { kind: "propose", reason: "needs you: the invoice for this bill was flagged for text that tries to instruct software" };
+    }
 
     if (action.kind === "pay" && reviews < maxReviews) {
       reviews++;
@@ -110,7 +121,8 @@ export async function runVault(chain: Chain, vault: Address, o: RoundOptions): P
         history: history.map(m),
         knownPayees: knownPayees.filter((k) => !k.endsWith(`(${bill.payee})`)),
         payeeRegistry: cop.status === "confirmed" ? `confirmed: registered to ${cop.identity.name}`
-          : cop.status === "mismatch" ? `address registered to ${cop.identity.name}; the owner approved this payee` : "not registered",
+          : cop.status === "mismatch" ? `address registered to ${cop.identity.name}; the owner approved this payee`
+          : history.length > 0 ? "not registered; the owner approved an earlier payment to this address" : "not registered",
       });
       action = stricter(action, verdict);
     } else if (action.kind === "pay") {

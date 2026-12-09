@@ -30,7 +30,9 @@ export function ImportPanel({ onClose }: { onClose: () => void }) {
     for (let i = 0; i < list.length; i++) {
       setReading(`Reading invoice ${i + 1} of ${list.length}…`);
       try {
-        out.push(draftToLine(await readInvoice(list[i]), list[i].name.replace(/\.[^.]+$/, "")));
+        const d = await readInvoice(list[i]);
+        if (d.flagged) errs.push(`${list[i].name}: flagged, it tries to instruct software${d.warning ? ` (“${d.warning}”)` : ""}. Listed as [flagged invoice]: Sluice will never pay it without you. Check it with the vendor`);
+        out.push(draftToLine(d, list[i].name.replace(/\.[^.]+$/, "")));
       } catch (e) {
         errs.push(`${list[i].name}: ${(e as Error).message}`);
       }
