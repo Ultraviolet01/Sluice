@@ -6,7 +6,7 @@ import { decodeEventLog, encodeEventTopics, type AbiEvent, type Hex, type Public
 const EXPLORER_API = "https://explorer-test.qday.info/api";
 const PAGE = 1000;
 
-type Raw = { address: string; topics: (Hex | null)[]; data: Hex; blockNumber: Hex; transactionHash: Hex; logIndex: Hex };
+type Raw = { address: string; topics: (Hex | null)[]; data: Hex; blockNumber: Hex; transactionHash: Hex; logIndex: Hex; timeStamp?: Hex };
 
 /** Same logs, from the explorer. Throws if it can't answer, so the caller falls back to the RPC. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -43,6 +43,8 @@ async function fromExplorer<T>(args: Record<string, any>, fromBlock: bigint, cha
       blockNumber: BigInt(r.blockNumber),
       transactionHash: r.transactionHash,
       logIndex: Number(BigInt(r.logIndex === "0x" ? 0 : r.logIndex)),
+      /** Block time in seconds, which the explorer includes: saves a getBlock per log. */
+      timestamp: r.timeStamp ? Number(BigInt(r.timeStamp)) : undefined,
     };
     if (!event) return log as T;
     const d = decodeEventLog({ abi: [event], data: log.data, topics: log.topics as [Hex, ...Hex[]] });

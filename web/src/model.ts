@@ -111,7 +111,8 @@ export async function loadLive(vault: Address, fromBlock = 0n): Promise<Model> {
   const bills: Bill[] = billRows.map((b, i) => ({ id: i, payee: b.payee, amount: b.amount, firstDue: Number(b.firstDue), intervalDays: Number(b.intervalDays), active: b.active, critical: b.critical, label: b.label }));
   // Block times, all looked up together (one batched request).
   const times = new Map<bigint, number>();
-  const blocks = [...new Set(logs.map((l) => l.blockNumber!))];
+  for (const l of logs as (Log & { timestamp?: number })[]) if (l.timestamp) times.set(l.blockNumber!, l.timestamp);
+  const blocks = [...new Set(logs.map((l) => l.blockNumber!))].filter((n) => !times.has(n));
   const stamps = await Promise.all(blocks.map((n) => publicClient.getBlock({ blockNumber: n }).then((b) => Number(b.timestamp)).catch(() => now)));
   blocks.forEach((n, i) => times.set(n, stamps[i]));
   type Ev = { name: string; args: Record<string, unknown>; at: number; tx: string };

@@ -32,14 +32,15 @@ export function balanceHistory(balance: bigint, moves: Move[], now: number, days
 
 /** tUSD8 transfers into and out of the vault since `fromBlock`, with block times. */
 export async function vaultMoves(pub: PublicClient, token: Address, vault: Address, fromBlock: bigint): Promise<Move[]> {
-  type L = { args: { value: bigint }; blockNumber: bigint };
+  type L = { args: { value: bigint }; blockNumber: bigint; timestamp?: number };
   const [ins, outs] = await Promise.all([
     logsFrom<L>(pub, { address: token, event: TRANSFER, args: { to: vault } }, fromBlock),
     logsFrom<L>(pub, { address: token, event: TRANSFER, args: { from: vault } }, fromBlock),
   ]);
   const times = new Map<bigint, number>();
   await Promise.all([...new Set([...ins, ...outs].map((l) => l.blockNumber))].map(async (n) => {
-    times.set(n, Number((await pub.getBlock({ blockNumber: n })).timestamp));
+    const known = [...ins, ...outs].find((l) => l.blockNumber === n && l.timestamp)?.timestamp;
+    times.set(n, known ?? Number((await pub.getBlock({ blockNumber: n })).timestamp));
   }));
   return [
     ...ins.map((l) => ({ at: times.get(l.blockNumber)!, delta: l.args.value })),
