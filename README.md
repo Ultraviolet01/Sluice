@@ -123,7 +123,7 @@ sequenceDiagram
   end
 ```
 
-A bill that would break the cash buffer but isn't due yet is held until it is: money may come in first. Bills marked **critical** (payroll, rent) are paid first and never held. Each proposal's reason is written in plain English by Claude Haiku 5.5 from the agent's own facts.
+A bill that would break the cash buffer but isn't due yet is held until it is: money may come in first. Bills marked **critical** (payroll, rent) are handled first and never held: if one would break the buffer, it goes to the owner at once instead of waiting. "Critical" is the agent's ordering rule; the vault applies the same limits to every bill. Each proposal's reason is written in plain English by Claude Haiku 5.5 from the agent's own facts.
 
 Anyone can **create their company's vault** from the dashboard in one signature (`SluiceFactory`), **import** up to 50 bills at once from a CSV or from several invoices (Claude Haiku 5.5 reads a PDF or photo into a draft bill the owner checks and signs), approve many payees in one signature, and **deposit** from the dashboard. A **Get started** checklist walks a new company through funding, payees, bills and hiring the agent. **Your companies** lists every company the wallet owns, including ones handed to it.
 
@@ -147,7 +147,9 @@ Paying the wrong address is the most expensive routine mistake a finance team ca
 | The same survey a year later | **76%** of US organisations met attempted or actual payments fraud in 2025, and **74%** were affected by business email compromise | AFP, [2026 survey](https://www.financialprofessionals.org/about/learn-more/press-releases/Details/over-75-percent-of-us-firms-experienced-payments-fraud-in-2025-while-ai-adoption-for-fraud-mitigation-lags/) |
 | Crypto stolen in 2024 | **$2.2 billion**, and **43.8%** of it through compromised private keys, the largest single cause | Chainalysis, [2024 hacking report](https://www.chainalysis.com/blog/crypto-hacking-stolen-funds-2025/) |
 
-These are the two ways a company loses treasury money: it pays an address an attacker supplied, or a key that can move the money is stolen. Sluice answers both. The agent can only pay bills the owner listed, and the payee is checked against its registered identity first. A stolen agent key can still only pay those same listed bills, inside its caps.
+These are the two ways a company loses treasury money: it pays an address an attacker supplied, or a key that can move the money is stolen. Sluice answers both. The agent can only pay bills the owner listed, and a payee that is registered on ERC-8004 is checked against that identity first. A stolen agent key can still only pay those same listed bills, inside its caps.
+
+> **What Sluice can't check for you.** The vault pays exactly the payee the owner listed, so **the owner must still verify a new payee's address when listing the bill** (call the supplier on a known number). Confirmation of Payee only catches a payee that *claims* a registered business's name at a different address. A payee that isn't registered passes the check, and anyone can register a name, so a scammer's own registration proves nothing.
 
 How it reaches them: a free tier for one company and a few bills, then a monthly fee per company for the hosted agent and Telegram alerts. The vault stays the owner's, so they can leave at any time and keep their money and history. The first users are teams already paying contractors and software in stablecoins, reached through the wallets and accounting tools they use.
 
@@ -171,7 +173,7 @@ How it reaches them: a free tier for one company and a few bills, then a monthly
 | Guardian | Optional second key (the Telegram bot) that can only make a vault stricter: pause, block a payee, reject a proposal. Never unpause, unblock, approve, change a limit or move money |
 | Ownership | Two-step hand-over to a new wallet or a Safe: the owner offers, the new owner accepts, and the owner can cancel before then |
 | Payees | New payees need the owner; the blocklist always wins, even on owner approval |
-| Confirmation of Payee | Before paying alone, the agent checks the bill's payee against the ERC-8004 Identity Registry. A bill naming a registered business at a different address goes to the owner instead. A registered address under another name is only a note when the owner has already approved that payee (a contractor's wallet on a "Payroll" bill), and a warning otherwise. The bill form and Approvals show the result. Enforced by the agent, not the vault |
+| Confirmation of Payee | Before paying alone, the agent checks the bill's payee against the ERC-8004 Identity Registry. A bill naming a registered business at a different address goes to the owner instead. A registered address under another name is only a note when the owner has already approved that payee (a contractor's wallet on a "Payroll" bill), and a warning otherwise. The bill form and Approvals show the result. Enforced by the agent, not the vault. Limits: an unregistered payee passes, and registration is open, so it backs up the owner's own check rather than replacing it |
 | Human approval | Bills outside the limits are proposed with a note and wait for `approve` or `reject` |
 | Cash buffer | No agent payment may drop the vault below `cashBuffer` |
 | Ask first | `checkPayment(agent, billId, period)` says whether a payment runs alone, needs approval or is blocked, and why |

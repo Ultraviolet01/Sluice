@@ -83,7 +83,7 @@ export function BillForm({ onClose }: { onClose: () => void }) {
       </label>
       <label className="check-row">
         <input type="checkbox" checked={f.critical} onChange={(e) => setF({ ...f, critical: e.target.checked })} />
-        <span><b>Critical</b>: paid first, and never held back to protect the cash buffer (payroll, rent)</span>
+        <span><b>Critical</b>: handled first and never held back: if it would break the cash buffer, it comes to you at once (payroll, rent)</span>
       </label>
       {f.invoiceText && <p className="faint xs" style={{ marginTop: 8 }}>From the invoice: {f.invoiceText}. Check every field before you sign.</p>}
       {err && <p className="xs" style={{ color: "var(--status-critical)", marginTop: 8 }}>{err}</p>}
