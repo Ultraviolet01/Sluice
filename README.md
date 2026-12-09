@@ -234,8 +234,8 @@ Demo data by default; add `?vault=0x…` to the address (`#/app/overview?vault=0
 | Vault (deployed directly) | [`0x15deBE3Bed0A0Bf705B6800d279f038097dc1706`](https://explorer-test.qday.info/address/0x15deBE3Bed0A0Bf705B6800d279f038097dc1706) |
 | Function-check company (every function, live) | [`0x9CbF6aF73967CB87014d75dC774aEDf20F9648D3`](https://explorer-test.qday.info/address/0x9CbF6aF73967CB87014d75dC774aEDf20F9648D3) |
 | ERC-8004 Identity Registry | [`0x6835B4258025A5c1723Cd236cBa5a37FFa789b2D`](https://explorer-test.qday.info/address/0x6835B4258025A5c1723Cd236cBa5a37FFa789b2D) (Aevum has no canonical deployment, so Sluice deployed one to the spec) |
-| Agent | `0x2ea4bf1d859918adf150F032F7E0C233f5498d3A` |
-| Telegram bot (guardian) | `0xc0940c4BAd322FBB09CB27ca0442e96f11C3AC29` |
+| Agent | `0x46491cb70aADAd7F1A64509EAb2E79b7156D2a53` (key rotated 9 Dec 2026; the old key `0x2ea4…8d3A` was revoked in the same transactions) |
+| Telegram bot (guardian) | `0xB8BD004F3eFA36d5295321B866fC9F2b7c63C3E2` (rotated 9 Dec 2026) |
 | Deployed at block | `3911562` |
 | Source | Verified on the explorer (`node scripts/verify-explorer.mjs` in `contracts/`) |
 
